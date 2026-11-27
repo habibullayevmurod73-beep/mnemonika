@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f4ff">
+  <meta name="description" content="Mnemonika — xotira saroyi, obrazlar va bog'lanish usullarini o'rgatadigan o'yin">
+  <title>Mnemonika — Xotira akademiyasi</title>
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Mnemonika">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/v2.css">
+</head>
+<body>
+  <div class="bg-blobs" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="app">
+    <aside class="sidebar">
+      <button class="logo" id="logo"><span class="logo-mark">🧠</span><span class="logo-text">Mnemonika<small>Xotira akademiyasi</small></span></button>
+      <nav id="side-nav" class="side-nav"></nav>
+      <div class="side-foot small muted">Har kuni 10 daqiqa —<br>kuchli xotira 💪</div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <button class="tb-level" id="tb-level" title="Daraja"></button>
+        <div class="tb-xp"><i id="tb-xpbar"></i></div>
+        <div class="tb-right">
+          <button class="tb-btn streak" id="tb-streak"></button>
+          <button class="tb-btn" id="tb-theme" title="Mavzu" aria-label="Mavzuni almashtirish"></button>
+          <button class="tb-btn" id="tb-sound" title="Ovoz" aria-label="Ovozni yoqish/o'chirish"></button>
+          <button class="tb-btn only-sm" id="tb-settings" title="Sozlamalar" aria-label="Sozlamalar">⚙️</button>
+        </div>
+      </header>
+      <main id="view" class="view"></main>
+    </div>
+  </div>
+  <nav id="bottom-nav" class="bottom-nav"></nav>
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+  <canvas id="confetti"></canvas>
+  <noscript>Mnemonika ishlashi uchun JavaScript yoqilgan bo'lishi kerak.</noscript>
+
+  <script src="js/data.js"></script>
+<script src="js/content.js"></script>
+  <script src="js/core.js"></script>
+  <script src="js/modes.js"></script>
+<script src="js/modes2.js"></script>
+  <script src="js/views.js"></script>
+</body>
+</html>
