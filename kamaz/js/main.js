@@ -1,0 +1,647 @@
+/* Yuk Tashuvchi 3D — o'yin mantiqi, boshqaruv, kamera, ovoz, HUD */
+import { THREE, G, $, Q, QUALITY, setQuality, isTouch, T, MAT, renderer, scene, camera, canvas, clamp, lerp } from './core.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { PILE, DEPOT, roadZ, rainMask, baseH, terrainH, surface, inDepot, inQuarry, quarryF, depotF, fields, fieldAt, QUARRY_VOL0,
+  SUN_DIR, sky, clouds, updateSky, uWet, buildTerrain, buildVegetation, buildProps, treeCols, buildingCols } from './world.js';
+import { grains, puffs, emit, puff, updateRain, addCone, COL } from './fx.js';
+import { Kamaz, Excavator, Crane, STONE_T, SAND_DENS } from './vehicles.js';
+import { headBob } from './cockpit.js';
+
+if (isTouch) document.body.classList.add('touch');
+
+/* ---------------- Saqlash ---------------- */
+const SAVE_KEY = 'yuk3d_v1';
+const DEF = { money: 30000, lvl: 1, gotSand: 0, gotStones: 0, totalSand: 0, totalStones: 0, up: { motor: 0, tire: 0, body: 0 } };
+let state;
+try { state = Object.assign({}, DEF, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { state = { ...DEF }; }
+state.up = Object.assign({ motor: 0, tire: 0, body: 0 }, state.up);
+G.state = state;
+const save = () => localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+const PRICE_SAND = 4000, PRICE_STONE = 15000, FUEL_PRICE = 120, TOW_PRICE = 15000;
+const need = l => ({ sand: 20 + 10 * (l - 1), stones: 2 + (l - 1) });
+const fmt = n => Math.round(n).toLocaleString('ru-RU').replace(/,/g, ' ');
+G.weather = Math.min(1, 0.5 + 0.12 * state.lvl);
+
+/* ---------------- Yorug'lik ---------------- */
+const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5a4a35, 0.35); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
+sun.castShadow = true; sun.shadow.mapSize.set(Q.shadow, Q.shadow);
+Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 320 });
+sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04; sun.shadow.radius = 3;
+scene.add(sun, sun.target);
+const FOG_CLEAR = new THREE.Color(0xbfd3e3), FOG_RAIN = new THREE.Color(0x6a737b);
+scene.fog = new THREE.Fog(FOG_CLEAR.clone(), 120, 650);
+
+/* ---------------- Dunyoni qurish ---------------- */
+buildTerrain(); buildVegetation(); buildProps();
+
+/* ---------------- Toshlar ---------------- */
+const blocks = []; G.blocks = blocks;
+const blockGeo = new RoundedBoxGeometry(1.3, 1.0, 1.3, 2, 0.07);
+const eyeGeo = new THREE.TorusGeometry(0.16, 0.045, 8, 14);
+function makeBlock(x, z) {
+  const mat = MAT.stone.clone(); mat.color.offsetHSL(0, 0, (Math.random() - 0.5) * 0.15);
+  const m = new THREE.Mesh(blockGeo, mat); m.castShadow = m.receiveShadow = true;
+  const eye = new THREE.Mesh(eyeGeo, MAT.steelDark); eye.position.y = 0.55; m.add(eye);
+  m.position.set(x, terrainH(x, z) + 0.5, z); m.rotation.y = (Math.random() - 0.5) * 0.2; scene.add(m);
+  const b = { mesh: m, state: 'ground', vel: new THREE.Vector3(), delivered: false }; blocks.push(b); return b;
+}
+const YARD = []; for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) YARD.push({ x: -248 - c * 2.6, z: 24 + r * 2.6 });
+function refillYard() {
+  if (blocks.filter(b => !b.delivered).length >= 10) return;
+  for (const s of YARD) if (!blocks.some(b => b.state === 'ground' && Math.abs(b.mesh.position.x - s.x) < 1.3 && Math.abs(b.mesh.position.z - s.z) < 1.3)) { makeBlock(s.x, s.z); return; }
+}
+for (let i = 0; i < 10; i++) refillYard();
+function groundTopAt(x, z, ex) {
+  let h = terrainH(x, z);
+  for (const b of blocks) { if (b === ex || b.state !== 'ground') continue; const p = b.mesh.position; if (Math.abs(p.x - x) < 1.2 && Math.abs(p.z - z) < 1.2) h = Math.max(h, p.y + 0.5); }
+  return h;
+}
+
+/* ---------------- Texnika ---------------- */
+const kamaz = new Kamaz(), exc = new Excavator(), crane = new Crane();
+const vehicles = [kamaz, exc, crane];
+exc.home = { x: PILE.x + 15, z: PILE.z, yaw: -Math.PI / 2 };
+kamaz.home = { x: PILE.x + 16.65, z: PILE.z + 7.2, yaw: Math.PI / 2 };
+crane.home = { x: -236, z: 20, yaw: -Math.PI / 2 };
+for (const v of vehicles) v.setPose(v.home.x, v.home.z, v.home.yaw);
+crane.group.updateMatrixWorld(true); crane.tip.getWorldPosition(crane.hook); crane.hook.y -= crane.cable;
+{
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.0, 48), new THREE.MeshBasicMaterial({ color: 0x66ff88, transparent: true, opacity: 0.55, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(PILE.x + 15, terrainH(PILE.x + 15, PILE.z + 7.2) + 0.05, PILE.z + 7.2); scene.add(ring);
+}
+const tA = new THREE.Vector3(), tB = new THREE.Vector3(), tC = new THREE.Vector3();
+
+/* ---------------- To'qnashuv ---------------- */
+function collide(v) {
+  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+  for (const c of v.circles) {
+    let cx = v.x + fx * c.z, cz = v.z + fz * c.z;
+    const push = (ox, oz, or) => {
+      const dx = cx - ox, dz = cz - oz, d2 = dx * dx + dz * dz, rr = c.r + or;
+      if (d2 < rr * rr && d2 > 1e-6) {
+        const d = Math.sqrt(d2), p = rr - d, nx = dx / d, nz = dz / d;
+        v.x += nx * p; v.z += nz * p; cx += nx * p; cz += nz * p;
+        const vn = v.vx * nx + v.vz * nz; if (vn < 0) { v.vx -= nx * vn * 1.3; v.vz -= nz * vn * 1.3; if (v.spd !== undefined) v.spd *= 0.5; }
+      }
+    };
+    for (const o of vehicles) if (o !== v) for (const oc of o.circles) push(o.x + Math.sin(o.yaw) * oc.z, o.z + Math.cos(o.yaw) * oc.z, oc.r);
+    for (const t of treeCols) if (Math.abs(t.x - cx) < 4 && Math.abs(t.z - cz) < 4) push(t.x, t.z, t.r);
+    for (const b of buildingCols) if (Math.abs(b.x - cx) < 10 && Math.abs(b.z - cz) < 10) push(b.x, b.z, b.r);
+    for (const b of blocks) if (b.state === 'ground') { const p = b.mesh.position; if (Math.abs(p.x - cx) < 3 && Math.abs(p.z - cz) < 3) push(p.x, p.z, 0.8); }
+  }
+  v.x = clamp(v.x, -292, 292); v.z = clamp(v.z, -142, 142);
+}
+
+/* ---------------- Xabarlar ---------------- */
+const lastToast = {};
+function toast(msg, color = '#fff', key = null, every = 2.5) {
+  const now = performance.now() / 1000;
+  if (key) { if (lastToast[key] && now - lastToast[key] < every) return; lastToast[key] = now; }
+  const el = document.createElement('div'); el.className = 'toast panel'; el.textContent = msg; el.style.color = color;
+  $('toasts').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; }, 2400); setTimeout(() => el.remove(), 2900);
+  while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
+}
+
+/* ---------------- O'yin mantiqi ---------------- */
+let active = exc;
+function checkLevel() {
+  const n = need(state.lvl);
+  if (state.gotSand >= n.sand && state.gotStones >= n.stones) {
+    const bonus = 30000 * state.lvl; state.money += bonus;
+    showCard(`<h3>🏆 ${state.lvl}-buyurtma bajarildi!</h3>${starsHtml(3)}<div class="tot">Bonus +${fmt(bonus)} so'm</div><div>Keyingi daraja: ko'proq yuk, kuchliroq yomg'ir</div>`, 6); chime();
+    state.lvl++; state.gotSand = 0; state.gotStones = 0; G.weather = Math.min(1, 0.5 + 0.12 * state.lvl);
+    setTimeout(() => toast(`🌧️ ${state.lvl}-daraja: yomg'ir kuchaydi!`, '#8fd3ff'), 1500); save();
+  }
+}
+function deliverSand(t) { state.gotSand += t; state.totalSand += t; state.money += t * PRICE_SAND; if (trip) { trip.deliv += t; trip.pay += t * PRICE_SAND; } rushAdd('sand', t); checkLevel(); }
+function deliverStone() { state.gotStones++; state.totalStones++; state.money += PRICE_STONE; if (trip) { trip.deliv += STONE_T; trip.pay += PRICE_STONE; } rushAdd('stone', 1); toast(`✅ Tosh yetkazildi: +${fmt(PRICE_STONE)} so'm`, '#7ee081'); checkLevel(); save(); }
+
+/* ---------------- Reyslar, yulduzlar, shoshilinch buyurtmalar ---------------- */
+let trip = null, rush = null, rushT = 75, cardT = 0;
+const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function showCard(html, sec = 6) { const c = $('card'); c.innerHTML = html; c.classList.remove('hide'); c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; cardT = sec; }
+function chime(ok = true) { if (!actx || !soundOn) return; const at = actx.currentTime;
+  (ok ? [660, 880, 1320] : [440, 330]).forEach((f, i) => { const o = actx.createOscillator(), g = actx.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, at + i * 0.12); g.gain.exponentialRampToValueAtTime(0.18, at + i * 0.12 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, at + i * 0.12 + 0.5); o.connect(g); g.connect(master); o.start(at + i * 0.12); o.stop(at + i * 0.12 + 0.6); }); }
+const starsHtml = n => `<div class="stars">${[0, 1, 2].map(i => `<i class="${i < n ? 'on' : ''}">⭐</i>`).join('')}</div>`;
+function tripLogic(dt) {
+  const k = kamaz, load = k.loadT(), cap = k.cap();
+  if (!trip && load >= 2 && !inQuarry(k.x, k.z) && k.bedA < 0.05) {
+    trip = { t0: time, load0: load, spill: 0, drop: 0, deliv: 0, pay: 0, perfect: load / cap >= 0.92 && load / cap <= 1.06 };
+    if (trip.perfect) { const b = 8000 + 2000 * state.lvl; state.money += b; toast(`🎯 Mukammal yuklash! +${fmt(b)} so'm`, '#7ee081'); chime(); }
+    else toast(`🚛 Reys boshlandi: ${load.toFixed(1)} t. Omborga eltib bering!`, '#ffc94d');
+  }
+  if (!trip) return;
+  if (load < 0.05 && k.bedA < 0.12) {
+    if (trip.deliv > 0.3) finishTrip(); else { showCard(`<h3>❌ Reys muvaffaqiyatsiz</h3><div class="bad">Yuk omborga yetib kelmadi</div>`, 4); chime(false); }
+    trip = null;
+  }
+}
+function finishTrip() {
+  const dur = time - trip.t0, lost = (trip.spill + trip.drop * STONE_T) / trip.load0, target = 115 + 10 * Math.min(state.lvl, 5);
+  const s1 = dur <= target, s2 = lost <= 0.05, n = 1 + (s1 ? 1 : 0) + (s2 ? 1 : 0);
+  const bonus = [0, 0, 8000, 20000][n] * (1 + 0.25 * (state.lvl - 1));
+  state.money += bonus; state.trips = (state.trips || 0) + 1; state.stars = (state.stars || 0) + n;
+  const rec = !state.best || dur < state.best; if (rec) state.best = dur;
+  showCard(`<h3>🏁 Reys #${state.trips} yakunlandi</h3>${starsHtml(n)}<table>
+    <tr><td>Yetkazildi</td><td>${trip.deliv.toFixed(1)} t</td></tr>
+    <tr><td>Vaqt ${s1 ? '✅' : '⏱'} (me'yor ${mmss(target)})</td><td>${mmss(dur)}${rec ? ' 🏆' : ''}</td></tr>
+    <tr><td>Yo'qotish ${s2 ? '✅' : '⚠'}</td><td class="${s2 ? '' : 'bad'}">${(lost * 100).toFixed(0)}%</td></tr>
+    <tr><td>Yuk uchun</td><td>${fmt(trip.pay)} so'm</td></tr>
+    <tr><td>Yulduz bonusi</td><td>${fmt(bonus)} so'm</td></tr></table>
+    ${rec && state.trips > 1 ? '<div class="tot">🏆 Yangi rekord!</div>' : ''}`, 7);
+  chime(); save();
+}
+function rushAdd(kind, v) { if (rush && rush.kind === kind) { rush.got += v; if (rush.got >= rush.amt) { state.money += rush.reward; showCard(`<h3>⚡ Shoshilinch buyurtma bajarildi!</h3>${starsHtml(3)}<div class="tot">+${fmt(rush.reward)} so'm</div>`, 5); chime(); rush = null; rushT = 150 + Math.random() * 120; save(); } } }
+function rushLogic(dt) {
+  if (!rush) {
+    rushT -= dt; if (rushT > 0) return;
+    const sand = Math.random() < 0.7, l = state.lvl;
+    rush = sand ? { kind: 'sand', amt: 8 + 2 * Math.min(l, 6), left: 330 + 20 * Math.min(l, 6), got: 0, reward: 45000 + 12000 * l }
+                : { kind: 'stone', amt: 2, left: 360, got: 0, reward: 55000 + 12000 * l };
+    showCard(`<h3>⚡ Shoshilinch buyurtma!</h3><div>Omborga <b>${rush.amt} ${sand ? 't qum' : 'ta tosh'}</b> — <b>${mmss(rush.left)}</b> ichida</div><div class="tot">Mukofot: ${fmt(rush.reward)} so'm</div>`, 6);
+    chime(); return;
+  }
+  rush.left -= dt;
+  if (rush.left <= 0) { showCard(`<h3>⌛ Muddat tugadi</h3><div class="bad">Shoshilinch buyurtma bajarilmadi</div>`, 4); chime(false); rush = null; rushT = 120 + Math.random() * 90; }
+}
+
+function stackTopLocal(lp) {
+  let f = 0.16; for (const o of kamaz.stones()) { const q = o.mesh.position; if (Math.abs(q.x - lp.x) < 1.2 && Math.abs(q.z - lp.z) < 1.2) f = Math.max(f, q.y + 0.5); }
+  return Math.max(f, 0.16 + kamaz.bedF.sample(lp.x, lp.z) * 0.6);
+}
+function settleTruckStones() {
+  const st = kamaz.stones().sort((a, b) => a.mesh.position.y - b.mesh.position.y), placed = [];
+  for (const b of st) { const p = b.mesh.position; let f = 0.16; for (const o of placed) if (Math.abs(o.x - p.x) < 1.2 && Math.abs(o.z - p.z) < 1.2) f = Math.max(f, o.y + 0.5); p.y = f + 0.5; placed.push(p); }
+}
+function attachToTruck(b, lp) {
+  kamaz.bed.attach(b.mesh); const p = b.mesh.position;
+  p.set(clamp(lp.x, -0.55, 0.55), 0, clamp(lp.z, 0.8, 3.6)); b.mesh.rotation.set(0, 0, 0);
+  p.y = stackTopLocal(p) + 0.5; b.state = 'truck'; toast('🪨 Tosh Kamazga ortildi', '#ffd27a');
+}
+function dropFromTruck(b, vel) { scene.attach(b.mesh); b.state = 'fall'; b.vel.copy(vel); settleTruckStones(); }
+
+function updateBlocks(dt) {
+  for (const b of blocks) {
+    if (b.state === 'hook') { b.mesh.position.set(crane.hook.x, crane.hook.y - 1.1, crane.hook.z); b.mesh.rotation.set(0, crane.yaw + crane.swing, 0); }
+    else if (b.state === 'fall') {
+      b.vel.y -= 9.8 * dt; b.mesh.position.addScaledVector(b.vel, dt);
+      b.mesh.rotation.x += b.vel.z * dt * 0.3; b.mesh.rotation.z -= b.vel.x * dt * 0.3;
+      const p = b.mesh.position;
+      if (kamaz.bedA < 0.2) {
+        const lp = kamaz.bed.worldToLocal(tB.copy(p));
+        if (Math.abs(lp.x) < 1.35 && lp.z > 0 && lp.z < 4.3 && lp.y > -1 && lp.y < 0.65 + stackTopLocal(lp)) { attachToTruck(b, lp); continue; }
+      }
+      const gy = groundTopAt(p.x, p.z, b);
+      if (p.y - 0.5 <= gy) {
+        p.y = gy + 0.5; b.state = 'ground'; b.vel.set(0, 0, 0); b.mesh.rotation.set(0, b.mesh.rotation.y, 0);
+        for (let i = 0; i < 8; i++) puff(p.x, gy + 0.2, p.z, (Math.random() - 0.5) * 3, 0.4 + Math.random(), (Math.random() - 0.5) * 3, COL.dust, 1.5, -0.02);
+        playThud();
+        if (!b.delivered && inDepot(p.x, p.z)) { b.delivered = true; deliverStone(); }
+      }
+    }
+  }
+  const del = blocks.filter(b => b.delivered);
+  if (del.length > 24) { const o = del[0]; scene.remove(o.mesh); blocks.splice(blocks.indexOf(o), 1); }
+}
+
+function hookToggle() {
+  if (crane.held) {
+    const b = crane.held; crane.held = null; b.state = 'fall'; b.vel.copy(crane.hookV).multiplyScalar(0.6);
+    toast("Tosh qo'yib yuborildi", '#ddd'); return;
+  }
+  let best = null, bd = 1.9;
+  for (const b of blocks) {
+    if (b.delivered || (b.state !== 'ground' && b.state !== 'truck')) continue;
+    b.mesh.getWorldPosition(tB); tB.y += 0.55; const d = tB.distanceTo(crane.hook); if (d < bd) { bd = d; best = b; }
+  }
+  if (!best) { toast("Ilgakni tosh ustiga tushiring", '#ff8a80', 'nohook', 1.2); return; }
+  if (best.state === 'truck') { scene.attach(best.mesh); settleTruckStones(); }
+  best.state = 'hook'; crane.held = best; toast('🪝 Tosh ilindi', '#ffd27a');
+}
+
+function craneLogic(dt) {
+  const c = crane; c.tip.getWorldPosition(tA);
+  const H = c.hook, V = c.hookV;
+  V.y -= 9.8 * dt; V.multiplyScalar(Math.exp(-1.3 * dt)); H.addScaledVector(V, dt);
+  const dir = tB.subVectors(H, tA), len = dir.length();
+  if (len > c.cable) { dir.multiplyScalar(1 / len); H.copy(tA).addScaledVector(dir, c.cable); const vr = V.dot(dir); if (vr > 0) V.addScaledVector(dir, -vr); }
+  const minY = c.held ? groundTopAt(H.x, H.z, c.held) + 1.65 : terrainH(H.x, H.z) + 0.65;
+  if (H.y < minY) { H.y = minY; if (V.y < 0) V.y = 0; V.x *= 0.9; V.z *= 0.9; }
+  c.hookMesh.position.copy(H); c.hookMesh.rotation.y = c.yaw + c.swing;
+  const pa = c.cableGeo.attributes.position, ry = c.yaw + c.swing, ox = Math.cos(ry) * 0.12, oz = -Math.sin(ry) * 0.12;
+  pa.setXYZ(0, tA.x - ox, tA.y, tA.z - oz); pa.setXYZ(1, H.x - ox * 2.5, H.y + 0.5, H.z - oz * 2.5);
+  pa.setXYZ(2, tA.x + ox, tA.y, tA.z + oz); pa.setXYZ(3, H.x + ox * 2.5, H.y + 0.5, H.z + oz * 2.5);
+  c.drumPt.getWorldPosition(tB); pa.setXYZ(4, tB.x, tB.y, tB.z); c.tipTop.getWorldPosition(tB); pa.setXYZ(5, tB.x, tB.y, tB.z); pa.needsUpdate = true;
+}
+
+function excavatorLogic(dt) {
+  const e = exc; e.tip.getWorldPosition(tA);
+  const my = tB.set(0, -1, 0).transformDirection(e.bucket.matrixWorld).y;
+  const f = fieldAt(tA.x, tA.z);
+  if (f && e.load < 1 && my > -0.7 && tA.y < terrainH(tA.x, tA.z) + 0.15) {
+    const dig = Math.max(0, e.dBucket) * 0.8 + Math.max(0, e.dStick) * 0.4;
+    if (dig > 0) {
+      const got = f.remove(tA.x, tA.z, Math.min(dig, 1 - e.load), 0.85);
+      e.load += got;
+      if (got > 0) for (let i = 0; i < 3; i++) emit(tA.x, tA.y + 0.2, tA.z, (Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2, COL.sand, 0.7, 1);
+    }
+  }
+  if (e.load > 0.001 && my < 0.2) {
+    const pour = Math.min(e.load, dt * (0.25 - my) * 2.4); e.load -= pour;
+    const lp = kamaz.bed.worldToLocal(tC.copy(tA));
+    const inBed = Math.abs(lp.x) < 1.45 && lp.z > -0.3 && lp.z < 4.6 && lp.y > -0.3 && lp.y < 9 && kamaz.bedA < 0.3;
+    let kill = -1e9;
+    if (inBed) {
+      const over = kamaz.addSandLocal(clamp(lp.x, -1.05, 1.05), clamp(lp.z, 0.2, 4.2), pour);
+      tB.set(clamp(lp.x, -1.1, 1.1), 0.16 + kamaz.bedF.sample(clamp(lp.x, -1.05, 1.05), clamp(lp.z, 0.2, 4.2)), clamp(lp.z, 0.2, 4.2));
+      kill = kamaz.bed.localToWorld(tB).y;
+      if (over > 0.002) { toast("Kuzov to'ldi — qum chetdan to'kilyapti!", '#ffb74d', 'overflow', 3); for (let i = 0; i < 6; i++) emit(tA.x + (Math.random() - 0.5) * 3, tA.y - 1, tA.z + (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, -1, (Math.random() - 0.5) * 2, COL.sand, 2, 1); }
+    } else { const g = fieldAt(tA.x, tA.z); if (g) g.add(tA.x, tA.z, pour, 0.8); else addCone(tA.x, tA.z, pour * SAND_DENS); }
+    const n = 2 + Math.floor(pour * 70);
+    for (let i = 0; i < n; i++) emit(tA.x + (Math.random() - 0.5) * 0.9, tA.y - 0.2, tA.z + (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.6, -1 - Math.random(), (Math.random() - 0.5) * 0.6, COL.sand, 2.5, 1, kill);
+    if (Math.random() < 0.3) puff(tA.x, tA.y - 1.5, tA.z, (Math.random() - 0.5), 0.3, (Math.random() - 0.5), COL.dust, 1.8, -0.01);
+  }
+  e.content.visible = e.load > 0.02;
+  e.content.scale.set(0.5 + 0.5 * e.load, 0.35 + 0.55 * e.load, 0.5 + 0.5 * e.load);
+}
+
+let sandMsgAcc = 0, convMsg = false;
+function truckLogic(dt) {
+  const k = kamaz, cap = k.cap(), r = k.lastR, fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
+  const spillAt = (amt, side) => {
+    const n = Math.min(30, 2 + Math.floor(amt * 40)); k.bed.localToWorld(tA.set(side * 1.3, 1.5, 2.2));
+    for (let i = 0; i < n; i++) emit(tA.x - fx * (Math.random() - 0.5) * 4, tA.y, tA.z - fz * (Math.random() - 0.5) * 4, k.vx * 0.6 + (Math.random() - 0.5), 0.5, k.vz * 0.6 + (Math.random() - 0.5), COL.sand, 2, 1);
+  };
+  if (k.bedA < 0.1) {
+    const tilt = Math.max(Math.abs(k.roll) - 0.2, 0) + Math.max(Math.abs(k.pitch) - 0.28, 0);
+    const bump = Math.max(Math.abs(k.ay) - 9, 0) * 0.02 * Math.min(1, Math.abs(r.vf) / 4);
+    const lat = Math.max(Math.abs(r.vf * r.yawRate) - 4.5, 0) * 0.1;
+    if (k.sand > 0.05) {
+      const full = k.sand / cap, mult = full > 0.8 ? 1 + (full - 0.8) * 4 : full * 1.25, rate = (tilt * 5 + bump + lat) * mult;
+      if (rate > 0.01) {
+        const amt = Math.min(k.sand, rate * dt); k.sand -= amt; k.syncSand(); spillAt(amt, k.roll > 0 ? -1 : 1); if (trip) trip.spill += amt;
+        if (rate > 0.15) toast("⚠ Qum to'kilyapti! Sekinroq yuring!", '#ffb74d', 'spill', 3);
+      }
+    }
+    k.stoneShake = Math.max(0, k.stoneShake + dt * (tilt * 3 + bump * 2 + lat - 0.1));
+    const st = k.stones();
+    if (k.stoneShake > 0.6 && st.length) {
+      k.stoneShake = 0; const b = st.sort((a, c) => c.mesh.position.y - a.mesh.position.y)[0], sd = k.roll > 0 ? -1 : 1;
+      if (trip) trip.drop++; dropFromTruck(b, tA.set(k.vx + fz * sd * 2.5, 1.5, k.vz - fx * sd * 2.5)); toast("⚠ Tosh yiqilib tushdi! Kran bilan qayta orting", '#ff8a80');
+    }
+  }
+  if (k.bedA > 0.35) {
+    k.bed.localToWorld(tA.set(0, 0.3, -0.4));
+    const dx = tA.x - fx * 1.4, dz = tA.z - fz * 1.4;
+    if (k.sand > 0.001) {
+      const flow = Math.min(k.sand, dt * (k.bedA - 0.3) * 10); k.sand -= flow; k.syncSand();
+      const n = 4 + Math.floor(flow * 50);
+      for (let i = 0; i < n; i++) emit(tA.x + (Math.random() - 0.5) * 2, tA.y, tA.z + (Math.random() - 0.5) * 0.6, -fx * (1 + Math.random() * 2), -0.5, -fz * (1 + Math.random() * 2), COL.sand, 2, 1);
+      if (Math.random() < 0.5) puff(dx, terrainH(dx, dz) + 0.5, dz, (Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2, COL.dust, 2.5, -0.01);
+      const f = fieldAt(dx, dz); if (f) f.add(dx, dz, flow / SAND_DENS, 1.3); else addCone(dx, dz, flow);
+      if (inDepot(dx, dz)) { deliverSand(flow); sandMsgAcc += flow; if (sandMsgAcc > 2) { toast(`✅ +${fmt(sandMsgAcc * PRICE_SAND)} so'm (qum)`, '#7ee081', 'sandpay', 1.2); sandMsgAcc = 0; } }
+      else if (!inQuarry(dx, dz)) { if (trip) trip.spill += flow; toast("⚠ Qum ombordan tashqarida to'kilyapti!", '#ff8a80', 'wrongdump', 3); }
+    }
+    for (const b of k.stones()) { b.mesh.position.z -= dt * 2.4 * (k.bedA - 0.3); if (b.mesh.position.z < -0.4) dropFromTruck(b, tB.set(k.vx - fx * 2, 0, k.vz - fz * 2)); }
+  }
+  if (k.bedA < 0.05 && k.sand < 0.05 && sandMsgAcc > 0.01) { toast(`✅ +${fmt(sandMsgAcc * PRICE_SAND)} so'm (qum)`, '#7ee081'); sandMsgAcc = 0; save(); }
+  const still = Math.abs(r.vf) < 0.5;
+  if (still && (inQuarry(k.x, k.z) || inDepot(k.x, k.z) || Math.hypot(k.x - DEPOT.x + 12, k.z - DEPOT.z - 25) < 8) && k.fuel < 99.5) {
+    const add = Math.min(100 - k.fuel, dt * 20);
+    if (state.money >= add * FUEL_PRICE) { k.fuel += add; state.money -= add * FUEL_PRICE; toast("⛽ Yoqilg'i quyilmoqda", '#8fd3ff', 'fuel', 3); }
+  }
+  // Karyer uyumi kamaysa — konveyer to'ldiradi
+  if (quarryF.volume() < QUARRY_VOL0 * 0.6) {
+    const e = G.conveyorEnd; quarryF.add(e.x, e.z, dt * 0.45, 1.4);
+    for (let i = 0; i < 4; i++) emit(e.x + (Math.random() - 0.5) * 0.6, e.y, e.z + (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.4, -0.5, (Math.random() - 0.5) * 0.4, COL.sand, 3, 1);
+    if (!convMsg) { convMsg = true; toast('🏭 Konveyer qum uyumini to\'ldirmoqda', '#ffd27a'); }
+  } else convMsg = false;
+}
+
+function towVehicle(v) {
+  if (v === kamaz) {
+    for (const b of kamaz.stones()) { scene.attach(b.mesh); b.state = 'fall'; b.vel.set(0, 0, 0); b.mesh.position.set(YARD[0].x + (Math.random() - 0.5) * 3, 6, YARD[0].z - 4); }
+    kamaz.sand = 0; kamaz.syncSand(); kamaz.bedA = 0; kamaz.fuel = Math.max(kamaz.fuel, 35);
+  }
+  if (v === crane && crane.held) { crane.held.state = 'fall'; crane.held = null; }
+  if (v === kamaz) trip = null;
+  state.money = Math.max(0, state.money - TOW_PRICE);
+  v.setPose(v.home.x, v.home.z, v.home.yaw); toast(`🚨 Evakuator: −${fmt(TOW_PRICE)} so'm`, '#ff8a80'); save();
+}
+
+/* ---------------- Kiritish ---------------- */
+const keys = {}, joy = { x: 0, y: 0 };
+const BLOCK = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab']);
+addEventListener('keydown', e => {
+  if (BLOCK.has(e.code)) e.preventDefault();
+  if (!started) return;
+  keys[e.code] = true; if (e.repeat) return;
+  if (e.code === 'Digit1') setActive(0); if (e.code === 'Digit2') setActive(1); if (e.code === 'Digit3') setActive(2);
+  if (e.code === 'Tab') setActive((vehicles.indexOf(active) + 1) % 3);
+  if (e.code === 'Space' && active === crane) hookToggle();
+  if (e.code === 'KeyC') { cam.yawOff = 0; cam.zoom = 1; cam.pitch = 0.32; cam.lookYaw = 0; cam.lookPitch = 0; }
+  if (e.code === 'KeyV') toggleCam();
+  if (e.code === 'KeyH') $('help').classList.toggle('hidden');
+  if (e.code === 'KeyG') openGarage();
+  if (e.code === 'KeyT') towVehicle(active);
+  if (e.code === 'KeyM') toggleSound();
+});
+addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Space' && active === kamaz) airBrake(); });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+function readInput(v) {
+  const b = c => keys[c] ? 1 : 0;
+  const inp = { x: b('KeyD') - b('KeyA') + joy.x, y: b('KeyW') - b('KeyS') + joy.y, brake: !!keys.Space, dumpUp: !!keys.KeyX, dumpDown: !!keys.KeyZ,
+    swing: b('ArrowLeft') - b('ArrowRight'), boom: b('ArrowUp') - b('ArrowDown'), stick: b('KeyF') - b('KeyR'), bucket: b('KeyQ') - b('KeyE'),
+    cable: b('KeyF') - b('KeyR'), tele: b('KeyE') - b('KeyQ') };
+  if (v === kamaz) { inp.x += b('ArrowRight') - b('ArrowLeft'); inp.y += b('ArrowUp') - b('ArrowDown'); } else inp.brake = false;
+  inp.x = clamp(inp.x, -1, 1); inp.y = clamp(inp.y, -1, 1); return inp;
+}
+
+/* ---------------- Kamera ---------------- */
+const cam = { yaw: 0, pitch: 0.32, zoom: 1, yawOff: 0, mode: 'orbit', lookYaw: 0, lookPitch: 0, t: new THREE.Vector3() };
+const ptrs = new Map(); let pinch0 = 0;
+canvas.addEventListener('pointerdown', e => { ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.setPointerCapture(e.pointerId); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); } });
+canvas.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  if (ptrs.size === 2) {
+    p.x = e.clientX; p.y = e.clientY; const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinch0) cam.zoom = clamp(cam.zoom * pinch0 / d, 0.35, 2.6); pinch0 = d; return;
+  }
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (cam.mode === 'cab') { cam.lookYaw = clamp(cam.lookYaw - dx * 0.005, -2.4, 2.4); cam.lookPitch = clamp(cam.lookPitch - dy * 0.004, -1, 0.8); }
+  else { cam.yawOff -= dx * 0.006; cam.pitch = clamp(cam.pitch + dy * 0.004, 0.04, 1.35); }
+});
+const endPtr = e => { ptrs.delete(e.pointerId); pinch0 = 0; };
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
+canvas.addEventListener('wheel', e => { e.preventDefault(); cam.zoom = clamp(cam.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 0.35, 2.6); }, { passive: false });
+canvas.addEventListener('dblclick', () => { cam.yawOff = 0; cam.lookYaw = 0; cam.lookPitch = 0; });
+function toggleCam() { cam.mode = cam.mode === 'orbit' ? 'cab' : 'orbit'; cam.lookYaw = 0; cam.lookPitch = 0; toast(cam.mode === 'cab' ? '🎥 Kabina ichidan' : '🎥 Tashqaridan', '#ddd', 'cam', 0.3); }
+$('camBtn').onclick = toggleCam;
+function updateCamera(dt, first) {
+  const v = active;
+  const cabOn = cam.mode === 'cab';
+  if (MAT.glass.opacity !== (cabOn ? 0.12 : 0.55)) { MAT.glass.opacity = cabOn ? 0.12 : 0.55; MAT.glass.color.setHex(cabOn ? 0x6a7c88 : 0x0b141c); }
+  if (cabOn) {
+    const cv = v.cabView(), fr = cv.frame; fr.updateMatrixWorld(true);
+    const hb = headBob(v, dt || 1 / 60);
+    const pos = fr.localToWorld(tA.set(cv.pos[0] + hb.x, cv.pos[1] + hb.y, cv.pos[2] + hb.z));
+    const yy = cam.lookYaw, pp = cam.lookPitch + cv.pitch;
+    tB.set(Math.sin(yy) * Math.cos(pp), Math.sin(pp), Math.cos(yy) * Math.cos(pp)).transformDirection(fr.matrixWorld);
+    camera.up.set(0, 1, 0).applyAxisAngle(tB, hb.roll);
+    camera.position.copy(pos); camera.lookAt(tC.copy(pos).add(tB)); camera.up.set(0, 1, 0);
+    if (camera.near !== 0.03) { camera.near = 0.03; camera.updateProjectionMatrix(); }
+    cam.t.copy(pos);
+  } else {
+    if (camera.near !== 0.1) { camera.near = 0.1; camera.updateProjectionMatrix(); }
+    camera.up.set(0, 1, 0);
+    tA.set(v.group.position.x, v.group.position.y + v.camH, v.group.position.z);
+    if (first) cam.t.copy(tA); else cam.t.lerp(tA, 1 - Math.exp(-7 * dt));
+    let d = v.yaw + v.swing + cam.yawOff - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+    cam.yaw += first ? d : d * (1 - Math.exp(-3 * dt));
+    const dist = v.camD * cam.zoom, cp = Math.cos(cam.pitch);
+    camera.position.set(cam.t.x - Math.sin(cam.yaw) * cp * dist, cam.t.y + Math.sin(cam.pitch) * dist, cam.t.z - Math.cos(cam.yaw) * cp * dist);
+    const gy = terrainH(camera.position.x, camera.position.z) + 1.2; if (camera.position.y < gy) camera.position.y = gy;
+    camera.lookAt(cam.t);
+  }
+  sky.position.copy(camera.position); clouds.position.copy(camera.position);
+  sun.position.copy(cam.t).addScaledVector(SUN_DIR, 160); sun.target.position.copy(cam.t);
+}
+
+/* ---------------- Ovoz ---------------- */
+let actx = null, master, engOsc, engOsc2, engGain, lfo, hydOsc, hydGain, rainGain, beepGain, soundOn = true;
+function noiseBuf(sec) { const b = actx.createBuffer(1, actx.sampleRate * sec, actx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; }
+function initAudio() {
+  if (actx) return;
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    master = actx.createGain(); master.gain.value = 0.7; master.connect(actx.destination);
+    const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520; lp.connect(master);
+    engGain = actx.createGain(); engGain.gain.value = 0; engGain.connect(lp);
+    engOsc = actx.createOscillator(); engOsc.type = 'sawtooth'; engOsc.connect(engGain); engOsc.start();
+    engOsc2 = actx.createOscillator(); engOsc2.type = 'square'; const g2 = actx.createGain(); g2.gain.value = 0.5; engOsc2.connect(g2); g2.connect(engGain); engOsc2.start();
+    lfo = actx.createOscillator(); lfo.frequency.value = 12; const lg = actx.createGain(); lg.gain.value = 0.03; lfo.connect(lg); lg.connect(engGain.gain); lfo.start();
+    const rumble = actx.createBufferSource(); rumble.buffer = noiseBuf(2); rumble.loop = true; const rf = actx.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 160; const rg = actx.createGain(); rg.gain.value = 0.35; rumble.connect(rf); rf.connect(rg); rg.connect(engGain); rumble.start();
+    hydGain = actx.createGain(); hydGain.gain.value = 0; hydGain.connect(master);
+    hydOsc = actx.createOscillator(); hydOsc.type = 'triangle'; hydOsc.frequency.value = 180; hydOsc.connect(hydGain); hydOsc.start();
+    const noise = actx.createBufferSource(); noise.buffer = noiseBuf(2); noise.loop = true;
+    const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2500; bp.Q.value = 0.4;
+    rainGain = actx.createGain(); rainGain.gain.value = 0; noise.connect(bp); bp.connect(rainGain); rainGain.connect(master); noise.start();
+    beepGain = actx.createGain(); beepGain.gain.value = 0; beepGain.connect(master);
+    const bo = actx.createOscillator(); bo.type = 'square'; bo.frequency.value = 1150; const bf = actx.createGain(); bf.gain.value = 0.06; bo.connect(bf); bf.connect(beepGain); bo.start();
+  } catch { actx = null; }
+}
+function burst(freq, type, dur, vol, delay = 0) {
+  if (!actx || !soundOn) return;
+  const s = actx.createBufferSource(); s.buffer = noiseBuf(dur);
+  const f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq;
+  const g = actx.createGain(); const t = actx.currentTime + delay; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f); f.connect(g); g.connect(master); s.start(t);
+}
+const thunder = () => burst(160, 'lowpass', 2.5, 0.9, 0.6 + Math.random());
+const airBrake = () => { if (Math.abs(kamaz.vf) < 1.5) burst(3500, 'highpass', 0.6, 0.18); };
+const playThud = () => burst(220, 'lowpass', 0.35, 0.5);
+function toggleSound() { soundOn = !soundOn; $('sndBtn').textContent = soundOn ? '🔊' : '🔇'; if (master) master.gain.value = soundOn ? 0.7 : 0; }
+$('sndBtn').onclick = toggleSound;
+function updateAudio(rainI, t) {
+  if (!actx) return;
+  const at = actx.currentTime, v = active, sp = Math.abs(v.vf || v.spd || 0), rpm = 34 + sp * 2.4 + v.thr * 24;
+  engOsc.frequency.setTargetAtTime(rpm, at, 0.1); engOsc2.frequency.setTargetAtTime(rpm / 2, at, 0.1); lfo.frequency.setTargetAtTime(rpm / 3, at, 0.1);
+  engGain.gain.setTargetAtTime(0.05 + v.thr * 0.08 + v.arm * 0.03, at, 0.1);
+  hydGain.gain.setTargetAtTime(v.arm ? 0.022 : 0, at, 0.08); hydOsc.frequency.setTargetAtTime(v.arm ? 210 : 150, at, 0.2);
+  rainGain.gain.setTargetAtTime(rainI * 0.22, at, 0.3);
+  const rev = (v === kamaz || v === crane) && v.vf < -0.3 || (v === exc && exc.spd < -0.3);
+  beepGain.gain.setTargetAtTime(rev && (t % 1) < 0.5 ? 1 : 0, at, 0.01);
+}
+
+/* ---------------- HUD ---------------- */
+const HELP = {
+  Kamaz: `<h4>🚛 Kamaz</h4><kbd>W</kbd>/<kbd>S</kbd> yoki <kbd>↑</kbd>/<kbd>↓</kbd> — gaz / orqaga<br><kbd>A</kbd>/<kbd>D</kbd> yoki <kbd>←</kbd>/<kbd>→</kbd> — rul<br><kbd>Space</kbd> — tormoz<br><kbd>X</kbd> — kuzovni ko'tarish (to'kish), <kbd>Z</kbd> — tushirish`,
+  Ekskavator: `<h4>🚜 Ekskavator</h4><kbd>W</kbd>/<kbd>S</kbd> — yurish, <kbd>A</kbd>/<kbd>D</kbd> — burilish<br><kbd>←</kbd>/<kbd>→</kbd> — kabinani aylantirish<br><kbd>↑</kbd>/<kbd>↓</kbd> — strelani ko'tarish / tushirish<br><kbd>R</kbd>/<kbd>F</kbd> — dastani uzatish / tortish<br><kbd>Q</kbd> — cho'mich bilan olish, <kbd>E</kbd> — to'kish`,
+  Kran: `<h4>🏗️ Kran</h4><kbd>W</kbd>/<kbd>S</kbd>, <kbd>A</kbd>/<kbd>D</kbd> — haydash<br><kbd>←</kbd>/<kbd>→</kbd> — aylantirish, <kbd>↑</kbd>/<kbd>↓</kbd> — strela<br><kbd>E</kbd>/<kbd>Q</kbd> — strelani uzaytirish / qisqartirish<br><kbd>R</kbd>/<kbd>F</kbd> — trosni ko'tarish / tushirish<br><kbd>Space</kbd> — toshni ilish / qo'yib yuborish<br><small>Strela ishlatilganda tayanchlar avtomatik tushadi</small>`
+};
+const COMMON = `<br><br><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> / <kbd>Tab</kbd> — texnika · <kbd>V</kbd> — kabina kamerasi · <kbd>C</kbd> — kamerani tiklash<br><kbd>G</kbd> — garaj · <kbd>T</kbd> — evakuator · <kbd>H</kbd> — yordamni yashirish · <kbd>M</kbd> — ovoz`;
+const TBTN = {
+  Kamaz: [['Tormoz', 'Space'], ['🎥', '!cam'], ['Kuzov ↑', 'KeyX'], ['Kuzov ↓', 'KeyZ']],
+  Ekskavator: [['⟲ Burish', 'ArrowLeft'], ['Burish ⟳', 'ArrowRight'], ['Strela ↑', 'ArrowUp'], ['Strela ↓', 'ArrowDown'], ['Dasta →', 'KeyR'], ['Dasta ←', 'KeyF'], ['Olish', 'KeyQ'], ["To'kish", 'KeyE']],
+  Kran: [['⟲ Burish', 'ArrowLeft'], ['Burish ⟳', 'ArrowRight'], ['Strela ↑', 'ArrowUp'], ['Strela ↓', 'ArrowDown'], ['Tros ↑', 'KeyR'], ['Tros ↓', 'KeyF'], ['Uzaytir', 'KeyE'], ['Qisqartir', 'KeyQ'], ['🪝 Ilgak', '!hook'], ['🎥', '!cam']]
+};
+function buildTouch() {
+  const w = $('tbtns'); w.innerHTML = '';
+  for (const [label, code] of TBTN[active.name]) {
+    const b = document.createElement('button'); b.className = 'tb'; b.textContent = label;
+    const down = e => { e.preventDefault(); b.classList.add('act'); if (code === '!hook') hookToggle(); else if (code === '!cam') toggleCam(); else keys[code] = true; };
+    const up = e => { e.preventDefault(); b.classList.remove('act'); if (code[0] !== '!') keys[code] = false; if (code === 'Space' && active === kamaz) airBrake(); };
+    b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
+    w.appendChild(b);
+  }
+}
+function setActive(i) {
+  const v = vehicles[i]; if (!v) return;
+  for (const k in keys) keys[k] = false;
+  active = v; cam.yawOff = 0; cam.lookYaw = 0;
+  document.querySelectorAll('.vbtn[data-v]').forEach(b => b.classList.toggle('on', +b.dataset.v === i));
+  $('help').innerHTML = HELP[v.name] + COMMON; buildTouch();
+  toast(`${v.icon} ${v.name}`, '#ffc94d', 'switch', 0.3);
+}
+document.querySelectorAll('.vbtn[data-v]').forEach(b => b.onclick = () => setActive(+b.dataset.v));
+{
+  const j = $('joy'), knob = $('knob'); let id = null;
+  const move = e => {
+    const r = j.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let dx = (e.clientX - cx) / (r.width / 2), dy = (e.clientY - cy) / (r.height / 2); const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+    joy.x = Math.abs(dx) > 0.12 ? dx : 0; joy.y = Math.abs(dy) > 0.12 ? -dy : 0; knob.style.transform = `translate(${dx * 45}px, ${dy * 45}px)`;
+  };
+  j.addEventListener('pointerdown', e => { id = e.pointerId; j.setPointerCapture(id); move(e); });
+  j.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
+  const end = e => { if (e.pointerId !== id) return; id = null; joy.x = joy.y = 0; knob.style.transform = ''; };
+  j.addEventListener('pointerup', end); j.addEventListener('pointercancel', end);
+}
+const mini = $('mini'), mctx = mini.getContext('2d'), miniBg = document.createElement('canvas'); miniBg.width = 480; miniBg.height = 240;
+{
+  const c = miniBg.getContext('2d'), S = 0.8, X = x => (x + 300) * S, Z = z => (z + 150) * S;
+  c.fillStyle = '#4a6b35'; c.fillRect(0, 0, 480, 240);
+  c.fillStyle = 'rgba(80,120,180,.35)'; c.fillRect(X(-150), 0, 180 * S, 240);
+  c.fillStyle = '#3a3a26'; c.fillRect(X(88), 0, 80 * S, 240);
+  c.fillStyle = '#9c8b6c'; c.fillRect(X(-300), Z(-75), 132 * S, 150 * S);
+  c.fillStyle = '#9a9a96'; c.beginPath(); c.arc(X(DEPOT.x), Z(DEPOT.z), 30 * S, 0, 7); c.fill();
+  c.strokeStyle = '#c9b38a'; c.lineWidth = 7; c.beginPath();
+  for (let x = -200; x <= 240; x += 4) { const px = X(x), pz = Z(roadZ(x)); x === -200 ? c.moveTo(px, pz) : c.lineTo(px, pz); } c.stroke();
+  c.fillStyle = '#e0c080'; c.beginPath(); c.arc(X(PILE.x), Z(PILE.z), PILE.r * S, 0, 7); c.fill();
+  c.strokeStyle = '#ffcc00'; c.lineWidth = 3; c.beginPath(); c.arc(X(DEPOT.x), Z(DEPOT.z), DEPOT.r * S, 0, 7); c.stroke();
+  c.font = 'bold 16px system-ui'; c.fillStyle = '#fff'; c.fillText('KARYER', X(-285), Z(-62)); c.fillText('OMBOR', X(220), Z(DEPOT.z - 26));
+  c.fillStyle = '#cfe6ff'; c.fillText("YOMG'IR", X(-80), 20); c.fillStyle = '#e8e0a0'; c.fillText('BOTQOQ', X(100), 230);
+}
+function drawMini() {
+  const S = 0.8, X = x => (x + 300) * S, Z = z => (z + 150) * S;
+  mctx.drawImage(miniBg, 0, 0); mctx.fillStyle = '#bbb';
+  for (const b of blocks) if (b.state === 'ground' && !b.delivered) { const p = b.mesh.position; mctx.fillRect(X(p.x) - 2, Z(p.z) - 2, 4, 4); }
+  for (const v of vehicles) {
+    const on = v === active; mctx.save(); mctx.translate(X(v.x), Z(v.z)); mctx.rotate(-v.yaw);
+    mctx.fillStyle = v === kamaz ? '#ff7a2a' : v === exc ? '#ffd000' : '#ffe680'; mctx.strokeStyle = on ? '#fff' : '#000'; mctx.lineWidth = on ? 3 : 1.5;
+    mctx.beginPath(); mctx.moveTo(0, 9); mctx.lineTo(6, -6); mctx.lineTo(-6, -6); mctx.closePath(); mctx.fill(); mctx.stroke(); mctx.restore();
+  }
+}
+function updateHUD() {
+  $('money').textContent = `💰 ${fmt(state.money)} so'm`;
+  const n = need(state.lvl);
+  let mh = `Buyurtma <b>${state.lvl}</b>: qum <b>${state.gotSand.toFixed(1)}</b>/${n.sand} t · tosh <b>${state.gotStones}</b>/${n.stones}`;
+  if (trip) mh += ` · 🚛 reys <b>${mmss(time - trip.t0)}</b>`;
+  if (rush) mh += ` · <span class="rush${rush.left < 60 ? ' hot' : ''}">⚡ ${rush.kind === 'sand' ? rush.got.toFixed(1) + '/' + rush.amt + ' t' : rush.got + '/' + rush.amt + ' tosh'} ${mmss(rush.left)}</span>`;
+  $('mission').innerHTML = mh;
+  const v = active; $('vname').textContent = `${v.icon} ${v.name}`;
+  let html = `Tezlik: <b>${Math.abs((v === exc ? v.spd : v.vf) * 3.6).toFixed(0)}</b> km/soat<br>`, status = '';
+  if (v === kamaz) {
+    const load = kamaz.loadT(), cap = kamaz.cap();
+    html += `Yoqilg'i: ${kamaz.fuel.toFixed(0)} L<div class="bar"><i style="width:${kamaz.fuel}%;background:#4fc3f7"></i></div>`;
+    html += `Yuk: <b>${load.toFixed(1)}</b> / ${cap} t (qum ${kamaz.sand.toFixed(1)} t, tosh ${kamaz.stones().length})<div class="bar"><i style="width:${Math.min(100, load / cap * 100)}%;background:${load > cap ? '#ef5350' : '#ffb74d'}"></i></div>`;
+    if (kamaz.bedA > 0.05) html += `Kuzov: ${(kamaz.bedA / 0.9 * 100).toFixed(0)}%<br>`;
+    if (kamaz.fuel <= 0) status = "Yoqilg'i tugadi! T — evakuator"; else if (kamaz.fuel < 15) status = "Yoqilg'i kam! Karyer yoki omborda to'xtang";
+    if (load > cap) status = 'Ortiqcha yuk! Botqoqda botib qolish xavfi';
+  } else if (v === exc) {
+    html += `Cho'mich: <b>${(exc.load * SAND_DENS).toFixed(1)}</b> / ${SAND_DENS} t<div class="bar"><i style="width:${exc.load * 100}%;background:#ffd000"></i></div>`;
+    html += `Kamazda: ${kamaz.sand.toFixed(1)} t qum · Uyum: ${(quarryF.volume() / QUARRY_VOL0 * 100).toFixed(0)}%`;
+  } else {
+    html += `Ilgak: <b>${crane.held ? '🪨 tosh' : "bo'sh"}</b><br>Tros: ${crane.cable.toFixed(1)} m · strela: ${(9 + crane.ext).toFixed(1)} m<br>Tayanchlar: ${crane.out > 0.95 ? '✅ tushirilgan' : crane.out > 0.02 ? '⏳ ...' : "yig'ilgan"}`;
+  }
+  if (v.sink > 0.85) status = 'Botib qoldi! Oldinga-orqaga silkiting yoki T — evakuator';
+  else if (v.sink > 0.4) status = 'Botib ketyapti! Tezlikni oshiring!';
+  if (!status && surface(v.x, v.z).rain > 0.3) status = "🌧️ Yo'l sirpanchiq — ehtiyot bo'ling";
+  $('vinfo').innerHTML = html; $('status').textContent = status;
+}
+
+/* ---------------- Garaj va sozlamalar ---------------- */
+const UPS = [
+  { k: 'motor', ic: '⚙️', name: 'Motor', d: "Ko'proq quvvat: tepalik va og'ir yukda tezroq", cost: [40000, 90000, 160000] },
+  { k: 'tire', ic: '🛞', name: 'Shinalar', d: "Botqoq va yomg'irda yaxshiroq ilashish", cost: [35000, 80000, 150000] },
+  { k: 'body', ic: '📦', name: 'Kuzov', d: "+4 tonna sig'im, balandroq bortlar", cost: [50000, 110000, 190000] }
+];
+function openGarage() {
+  const w = $('ups'); w.innerHTML = `<div style="margin:0 0 10px;font-size:14px;opacity:.9">🚛 Reyslar: <b>${state.trips || 0}</b> · ⭐ <b>${state.stars || 0}</b> · 🏆 Rekord: <b>${state.best ? mmss(state.best) : '—'}</b> · Qum: <b>${(state.totalSand || 0).toFixed(0)} t</b> · Tosh: <b>${state.totalStones || 0}</b></div>`;
+  for (const u of UPS) {
+    const lv = state.up[u.k], max = lv >= u.cost.length, cost = u.cost[lv];
+    const row = document.createElement('div'); row.className = 'up';
+    row.innerHTML = `<div class="ic">${u.ic}</div><div class="t"><b>${u.name} <span class="dots">${'●'.repeat(lv)}${'○'.repeat(u.cost.length - lv)}</span></b><span>${u.d}</span></div>`;
+    const b = document.createElement('button'); b.textContent = max ? 'Maksimal' : `${fmt(cost)} so'm`; b.disabled = max || state.money < cost;
+    b.onclick = () => { state.money -= cost; state.up[u.k]++; save(); toast(`${u.ic} ${u.name} yaxshilandi!`, '#7ee081'); openGarage(); };
+    row.appendChild(b); w.appendChild(row);
+  }
+  document.querySelectorAll('#qsel button').forEach(b => b.classList.toggle('on', b.dataset.q === QUALITY));
+  $('garage').classList.remove('hide');
+}
+$('garBtn').onclick = openGarage; $('garClose').onclick = () => $('garage').classList.add('hide');
+document.querySelectorAll('#qsel button').forEach(b => b.onclick = () => { if (b.dataset.q !== QUALITY) { save(); setQuality(b.dataset.q); } });
+$('resetGame').onclick = () => { if (confirm("Barcha natijalar o'chiriladi. Davom etasizmi?")) { localStorage.removeItem(SAVE_KEY); location.reload(); } };
+$('fsBtn').onclick = () => { const d = document.documentElement; if (!document.fullscreenElement) (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d).then?.(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch?.(() => {}); else document.exitFullscreen?.(); };
+
+/* ---------------- PWA ---------------- */
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('./sw.js').catch(() => {});
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('installBtn').classList.remove('hide'); });
+$('installBtn').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('installBtn').classList.add('hide'); };
+
+/* ---------------- Asosiy sikl ---------------- */
+let started = false;
+$('startBtn').disabled = false; $('startBtn').textContent = 'Boshlash ▶';
+$('startBtn').onclick = () => {
+  started = true; $('intro').classList.add('hide'); initAudio();
+  if (isTouch) $('fsBtn').click();
+  toast('Ekskavator bilan Kamazga qum yuklang!', '#ffc94d');
+  setTimeout(() => toast("Keyin 3 — kran bilan tosh, 1 — Kamazni omborga haydang", '#ffc94d'), 2600);
+};
+setActive(1); updateCamera(0, true);
+window.__yuk = { kamaz, exc, crane, keys, state, blocks, setActive, hookToggle, quarryF, depotF };
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+let last = performance.now(), hudT = 0, saveT = 0, yardT = 0, flash = 0, rainI = 0, time = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  tick(dt);
+}
+window.__yuk.cam = cam;
+window.__yuk.step = (sec, render = false) => { for (let t = 0; t < sec; t += 1 / 30) tick(1 / 30, !render); if (render) renderer.render(scene, camera); };
+function tick(dt, noRender) {
+  time += dt;
+  if (started) {
+    const inp = readInput(active);
+    for (const v of vehicles) v.update(dt, v === active ? inp : null);
+    for (const v of vehicles) if (v === active || Math.abs(v.vx) + Math.abs(v.vz) > 0.01) collide(v);
+    for (const v of vehicles) v.place(0);
+    if (active === crane && inp && (inp.swing || inp.boom || inp.tele || inp.cable) && crane.out < 0.95) toast('⏳ Tayanchlar tushirilmoqda...', '#ffd27a', 'outr', 2);
+    if (active === crane && inp && Math.abs(inp.y) > 0.1 && crane.out > 0.02) toast("⏳ Tayanchlar yig'ilmoqda...", '#ffd27a', 'outr2', 2);
+  } else cam.yawOff += dt * 0.12;
+  scene.updateMatrixWorld();
+  for (const v of vehicles) v.updateVisual();
+  if (started) {
+    excavatorLogic(dt); craneLogic(dt); updateBlocks(dt); truckLogic(dt); tripLogic(dt); rushLogic(dt);
+    yardT += dt; if (yardT > 4) { yardT = 0; refillYard(); }
+  }
+  for (const f of fields) f.update();
+  grains.update(dt); puffs.update(dt);
+  updateCamera(dt);
+
+  // ob-havo
+  const target = clamp(rainMask(cam.t.x) * G.weather + (state.lvl >= 4 ? 0.15 : 0), 0, 1);
+  rainI = lerp(rainI, target, 1 - Math.exp(-1.2 * dt));
+  G.rainI = rainI; updateRain(dt, rainI); updateSky(rainI, time);
+  uWet.value = clamp(rainI * 1.3 + 0.15, 0, 1);
+  scene.fog.color.copy(FOG_CLEAR).lerp(FOG_RAIN, rainI); scene.fog.near = lerp(120, 25, rainI); scene.fog.far = lerp(650, 190, rainI);
+  if (rainI > 0.6 && Math.random() < dt * 0.07 * rainI) { flash = 1; thunder(); }
+  flash = Math.max(0, flash - dt * 3);
+  sun.intensity = lerp(3.2, 0.35, rainI) + flash * 4; hemi.intensity = lerp(0.35, 0.55, rainI) + flash * 2;
+  renderer.toneMappingExposure = lerp(0.95, 1.15, rainI);
+  for (const m of [MAT.orange, MAT.yellow, MAT.white]) m.roughness = lerp(0.36, 0.12, rainI);
+  kamaz.head.intensity = rainI > 0.2 ? 90 * rainI : 0;
+  if (G.water) { const n = G.water.material.normalMap; n.offset.x += dt * (0.012 + rainI * 0.05); n.offset.y += dt * 0.008; }
+  if (G.mist) for (const s of G.mist) { s.position.x += dt * s.userData.v; if (s.position.x > 170) s.position.x = 90; }
+  G.windU.value = time * (1 + rainI);
+
+  updateAudio(rainI, time);
+  hudT += dt; if (hudT > 0.1) { hudT = 0; updateHUD(); drawMini(); }
+  if (cardT > 0) { cardT -= dt; if (cardT <= 0) $('card').classList.add('hide'); }
+  saveT += dt; if (saveT > 6) { saveT = 0; save(); }
+  if (!noRender) renderer.render(scene, camera);
+}
+requestAnimationFrame(frame);

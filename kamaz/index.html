@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b2229">
+<meta name="description" content="Kamaz, ekskavator va kran bilan qum va tosh tashish — 3D o'yin">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Yuk 3D">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>Yuk Tashuvchi 3D</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+  html,body{width:100%;height:100%;overflow:hidden;background:#1b2229;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#f3f5f7;touch-action:none;overscroll-behavior:none}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block}
+  .panel{background:rgba(18,24,30,.68);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.08);border-radius:12px}
+  .hide{display:none!important}
+  #card{position:fixed;top:20%;left:50%;transform:translateX(-50%);z-index:8;min-width:300px;max-width:92vw;padding:16px 22px;text-align:center;pointer-events:none;animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
+  #card h3{margin:0 0 6px;font-size:21px;color:#ffc94d}
+  #card .stars{font-size:34px;letter-spacing:4px;margin:4px 0 8px}
+  #card .stars i{font-style:normal;opacity:.22;filter:grayscale(1)}
+  #card .stars i.on{opacity:1;filter:none;display:inline-block;animation:star .5s ease-out backwards}
+  #card .stars i.on:nth-child(2){animation-delay:.15s} #card .stars i.on:nth-child(3){animation-delay:.3s}
+  #card table{margin:0 auto;font-size:14px;border-spacing:10px 2px;text-align:left}
+  #card td:last-child{text-align:right;font-weight:700}
+  #card .tot{font-size:19px;color:#7ee081;font-weight:800;margin-top:8px}
+  #card .bad{color:#ff8a80}
+  @keyframes pop{from{opacity:0;transform:translateX(-50%) scale(.6)}to{opacity:1;transform:translateX(-50%) scale(1)}}
+  @keyframes star{from{transform:scale(2.4) rotate(-40deg);opacity:0}to{transform:none;opacity:1}}
+  .rush{color:#ffb74d;font-weight:700} .rush.hot{color:#ff5a4d;animation:blink .8s infinite}
+  @keyframes blink{50%{opacity:.45}}
+  .hidden{display:none}
+  #top{position:fixed;top:10px;left:50%;transform:translateX(-50%);padding:8px 16px;display:flex;gap:18px;align-items:center;font-size:14px;white-space:nowrap}
+  #top b{color:#ffc94d}
+  #money{font-weight:700;color:#7ee081;font-size:16px}
+  #veh{position:fixed;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:70vw}
+  .vbtn{border-radius:10px;padding:8px 12px;font-size:14px;font-weight:600;color:#dfe5ea;background:rgba(18,24,30,.72);border:1px solid rgba(255,255,255,.1);cursor:pointer}
+  .vbtn.on{background:#e25f1c;color:#fff;border-color:#ff9a5a}
+  .vbtn small{opacity:.6;margin-left:4px}
+  #stats{position:fixed;top:calc(10px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));padding:10px 14px;min-width:230px;font-size:13px;line-height:1.55}
+  #stats .name{font-size:16px;font-weight:700;margin-bottom:4px}
+  .bar{height:8px;border-radius:5px;background:rgba(255,255,255,.12);overflow:hidden;margin:2px 0 6px}
+  .bar i{display:block;height:100%;border-radius:5px;transition:width .15s}
+  #status{color:#ff8a80;font-weight:600;min-height:18px}
+  #help{position:fixed;left:10px;bottom:10px;padding:10px 14px;font-size:12.5px;line-height:1.6;max-width:340px}
+  #help kbd{display:inline-block;min-width:20px;text-align:center;background:rgba(255,255,255,.14);border-radius:4px;padding:0 5px;font-family:inherit;font-weight:700;color:#ffd27a}
+  #help h4{font-size:13px;margin-bottom:4px;color:#ffc94d}
+  #mini{position:fixed;right:10px;bottom:10px;width:240px;height:120px;border-radius:10px;border:1px solid rgba(255,255,255,.15)}
+  #toasts{position:fixed;top:64px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:5}
+  .toast{padding:8px 16px;border-radius:10px;background:rgba(18,24,30,.85);font-weight:600;font-size:15px;animation:tin .25s ease-out;transition:opacity .4s;white-space:nowrap}
+  @keyframes tin{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+  .modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,14,18,.55);z-index:20}
+  .card{width:min(580px,92vw);max-height:92vh;overflow:auto;padding:22px 24px;border-radius:16px;background:#1e262e;border:1px solid rgba(255,255,255,.1);box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  .card h1{font-size:30px;letter-spacing:.5px;color:#ffc94d;margin-bottom:4px}
+  .card h2{font-size:20px;color:#ffc94d;margin-bottom:12px}
+  .card h3{font-size:15px;color:#ffc94d;margin:14px 0 8px}
+  .card p{line-height:1.55;color:#c9d2da;margin-bottom:10px;font-size:14.5px}
+  .card ul{margin:6px 0 14px 18px;color:#c9d2da;font-size:14px;line-height:1.6}
+  .big{display:block;width:100%;border:0;border-radius:12px;padding:14px;font-size:18px;font-weight:700;background:#e25f1c;color:#fff;cursor:pointer;margin-top:8px}
+  .big:disabled{background:#555;cursor:wait}
+  .big.alt{background:#36424d;font-size:15px;padding:10px}
+  .big.green{background:#2e7d32;font-size:16px;padding:11px}
+  .up{display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);margin-bottom:8px}
+  .up .ic{font-size:28px}.up .t{flex:1}.up .t b{display:block;font-size:15px}.up .t span{font-size:12.5px;color:#aab6c0}
+  .dots{color:#ffc94d;letter-spacing:2px}
+  .up button{border:0;border-radius:10px;padding:9px 12px;font-weight:700;background:#2e7d32;color:#fff;cursor:pointer;min-width:110px}
+  .up button:disabled{background:#455059;color:#9aa5ae;cursor:default}
+  #qsel{display:flex;gap:8px}
+  #qsel button{flex:1;border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:10px;background:#2a333c;color:#dfe5ea;font-weight:700;cursor:pointer}
+  #qsel button.on{background:#e25f1c;color:#fff}
+  #touch{position:fixed;inset:0;pointer-events:none;display:none}
+  body.touch #touch{display:block}
+  body.touch #help{display:none}
+  body.touch #mini{width:132px;height:66px;top:calc(54px + env(safe-area-inset-top));bottom:auto;right:auto;left:50%;transform:translateX(-50%);opacity:.9}
+  body.touch #stats{font-size:11px;min-width:160px;padding:7px 10px;line-height:1.35}
+  body.touch #stats .name{font-size:13px}
+  body.touch #top{top:auto;bottom:calc(6px + env(safe-area-inset-bottom));font-size:12px;gap:10px;padding:5px 12px}
+  body.touch .vbtn{padding:6px 9px;font-size:12px}
+  body.touch .vbtn small{display:none}
+  #joy{position:absolute;left:calc(26px + env(safe-area-inset-left));bottom:calc(44px + env(safe-area-inset-bottom));width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.22);pointer-events:auto;touch-action:none}
+  #knob{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:rgba(255,255,255,.35);border:2px solid rgba(255,255,255,.6)}
+  #tbtns{position:absolute;right:calc(12px + env(safe-area-inset-right));bottom:calc(44px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,76px);gap:7px;pointer-events:auto}
+  .tb{height:50px;border-radius:14px;border:2px solid rgba(255,255,255,.25);background:rgba(18,24,30,.6);color:#fff;font-weight:700;font-size:12.5px;touch-action:none}
+  .tb.act{background:rgba(226,95,28,.8)}
+  #rotate{display:none;position:fixed;inset:0;z-index:40;background:#1b2229;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:18px;text-align:center;padding:30px}
+  #rotate div{font-size:64px;animation:rot 2s ease-in-out infinite}
+  @keyframes rot{0%,20%{transform:rotate(0)}50%,70%{transform:rotate(-90deg)}100%{transform:rotate(-90deg)}}
+  @media (orientation:portrait) and (pointer:coarse){ #rotate{display:flex} }
+  @media (max-width:1100px){ #top{top:58px;left:auto;right:10px;transform:none} #toasts{top:110px} }
+  @media (max-width:700px){ #veh .vbtn small{display:none} #veh .vbtn{padding:7px 9px} }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="top" class="panel"><span id="money">0 so'm</span><span id="mission"></span></div>
+
+<div id="veh">
+  <button class="vbtn" data-v="0">🚛 Kamaz<small>1</small></button>
+  <button class="vbtn" data-v="1">🚜 Ekskavator<small>2</small></button>
+  <button class="vbtn" data-v="2">🏗️ Kran<small>3</small></button>
+  <button class="vbtn" id="camBtn" title="Kamera (V)">🎥</button>
+  <button class="vbtn" id="garBtn" title="Garaj va sozlamalar (G)">🔧</button>
+  <button class="vbtn" id="sndBtn" title="Ovoz (M)">🔊</button>
+  <button class="vbtn" id="fsBtn" title="To'liq ekran">⛶</button>
+</div>
+
+<div id="stats" class="panel"><div class="name" id="vname"></div><div id="vinfo"></div><div id="status"></div></div>
+<div id="help" class="panel"></div>
+<canvas id="mini" width="480" height="240"></canvas>
+<div id="toasts"></div>
+<div id="card" class="panel hide"></div>
+
+<div id="touch"><div id="joy"><div id="knob"></div></div><div id="tbtns"></div></div>
+
+<div id="garage" class="modal hide">
+  <div class="card">
+    <h2>🔧 Garaj — yaxshilashlar</h2>
+    <div id="ups"></div>
+    <h3>⚙️ Grafika sifati</h3>
+    <div id="qsel"><button data-q="low">Past</button><button data-q="mid">O'rta</button><button data-q="high">Yuqori</button></div>
+    <p style="font-size:12.5px;margin-top:6px">Telefon qizib ketsa yoki sekin ishlasa — "Past"ni tanlang.</p>
+    <button class="big" id="garClose">Yopish</button>
+    <button class="big alt" id="resetGame">Yangi o'yin (hammasini o'chirish)</button>
+  </div>
+</div>
+
+<div id="intro" class="modal">
+  <div class="card">
+    <h1>🚛 YUK TASHUVCHI 3D</h1>
+    <p>Karyerda <b>ekskavator</b> bilan qum qazing, <b>kran</b> bilan tosh bloklarni ko'taring va hammasini <b>Kamaz</b>ga orting. Keyin Kamazni o'zingiz haydab, <b>yomg'irli sirpanchiq yo'l</b>, <b>chuqurlar</b> va <b>botqoqlik</b>dan o'tkazib omborga yetkazing.</p>
+    <ul>
+      <li>⭐ Har bir reys yulduzlar bilan baholanadi: tez va yuk to'kmasdan yetkazing</li><li>⚡ Shoshilinch buyurtmalar — muddatida bajarsangiz katta mukofot</li><li>Uchala texnikani ham o'zingiz boshqarasiz: <b>1</b> Kamaz, <b>2</b> Ekskavator, <b>3</b> Kran</li>
+      <li>Qum uyumi qazilgan sari kamayadi, to'kilgan joyda o'sadi</li>
+      <li>Tez haydasangiz yoki qattiq silkinsa, yuk to'kiladi</li>
+      <li>Botqoqda to'xtab qolsangiz, mashina botib qoladi</li>
+      <li><b>V</b> yoki 🎥 — kabina ichidan ko'rinish</li>
+    </ul>
+    <button class="big" id="startBtn" disabled>Yuklanmoqda…</button>
+    <button class="big green hide" id="installBtn">📲 Telefonga / kompyuterga o'rnatish</button>
+  </div>
+</div>
+
+<div id="rotate"><div>📱</div>Telefonni yotqizib (gorizontal) ushlang</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,483 @@
+/* Dunyo: relyef, qum maydonlari, osmon, bulutlar, suv, o'simliklar, binolar */
+import { THREE, G, Q, T, MAT, scene, renderer, clamp, lerp, smooth, rnd, mulberry, box, rbox, cyl, mesh } from './core.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+export const ROAD_HW = 6;
+export const WATER_Y = -2.34;
+export const PILE = { x: -250, z: -30, r: 12, h: 6.2 };
+export const DEPOT = { x: 245, z: 0, r: 20 };
+export function roadZ(x) { return 22 * Math.sin(x * 0.011 + 0.5) + 8 * Math.sin(x * 0.029); }
+DEPOT.z = roadZ(DEPOT.x);
+export function swampMask(x) { return smooth(70, 95, x) * (1 - smooth(160, 185, x)); }
+export function rainMask(x) { return smooth(-160, -130, x) * (1 - smooth(35, 65, x)); }
+function bumpMask(x) { return smooth(-115, -105, x) * (1 - smooth(-35, -25, x)); }
+function roadY(x) {
+  const w = smooth(-180, -150, x) * (1 - smooth(195, 220, x));
+  const hills = 5 * Math.sin((x + 180) * 0.028) + 2.5 * Math.sin(x * 0.061 + 2);
+  const s = swampMask(x);
+  return w * hills * (1 - s) - 2.2 * s;
+}
+export function padMasks(x, z) {
+  const q = (1 - smooth(-190, -168, x)) * (1 - smooth(70, 90, Math.abs(z)));
+  const dx = x - DEPOT.x, dz = z - DEPOT.z;
+  const dp = (1 - smooth(26, 40, Math.abs(dx))) * (1 - smooth(45, 60, Math.abs(dz)));
+  return { q, dp };
+}
+export function baseH(x, z) {
+  const d = Math.abs(z - roadZ(x));
+  const ry = roadY(x);
+  const k = smooth(ROAD_HW, ROAD_HW + 22, d);
+  const s = swampMask(x);
+  let n = 4 * Math.sin(x * 0.05) * Math.cos(z * 0.07) + 2.5 * Math.sin(x * 0.13 + z * 0.09) + 1.2 * Math.sin(z * 0.21 - x * 0.05) + (d - ROAD_HW) * 0.08;
+  const ns = 1.1 * Math.sin(x * 0.21) * Math.cos(z * 0.17) + 0.5 * Math.sin(z * 0.4 + x * 0.1) - 1.3 + smooth(45, 90, d) * 3;
+  n = lerp(n, ns, s);
+  let h = ry + k * n;
+  const onRoad = 1 - smooth(ROAD_HW - 1, ROAD_HW + 2, d);
+  h += bumpMask(x) * onRoad * 0.3 * Math.sin(x * 0.85) * (0.6 + 0.4 * Math.sin(z * 1.3 + x * 0.2));
+  h += onRoad * 0.06 * Math.sin(x * 2.1 + z * 1.7) * Math.sin(x * 0.7);           // mayda notekislik
+  const { q, dp } = padMasks(x, z);
+  h = lerp(h, 0, Math.max(q, dp));
+  h += smooth(110, 148, Math.abs(z)) * 22 + smooth(272, 300, Math.abs(x)) * 22;
+  return h;
+}
+
+/* ---------------- Qum maydoni (qazilsa kamayadi, to'kilsa o'sadi) ---------------- */
+export class SandField {
+  constructor({ cx, cz, w, d, nx, nz, parent = scene, y0 = 0, maxH = 99, hide = -0.08, uvScale = 1 / 3 }) {
+    Object.assign(this, { cx, cz, w, d, nx, nz, y0, maxH, hide });
+    this.h = new Float32Array(nx * nz);
+    this.cw = w / (nx - 1); this.cd = d / (nz - 1); this.area = this.cw * this.cd;
+    const geo = new THREE.PlaneGeometry(w, d, nx - 1, nz - 1); geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position, uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + cx) * uvScale, (pos.getZ(i) + cz) * uvScale);
+    this.mesh = new THREE.Mesh(geo, MAT.sand); this.mesh.castShadow = true; this.mesh.receiveShadow = true;
+    this.mesh.position.set(cx, y0, cz); this.mesh.userData.keep = true; parent.add(this.mesh);
+    this.dirty = true; this._vol = 0;
+  }
+  fill(fn) { for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) this.h[j * this.nx + i] = Math.max(0, fn(this.cx + (i - (this.nx - 1) / 2) * this.cw, this.cz + (j - (this.nz - 1) / 2) * this.cd)); this.dirty = true; }
+  sample(x, z) {
+    const fx = (x - this.cx) / this.cw + (this.nx - 1) / 2, fz = (z - this.cz) / this.cd + (this.nz - 1) / 2;
+    if (fx < 0 || fz < 0 || fx >= this.nx - 1 || fz >= this.nz - 1) return 0;
+    const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, n = this.nx, h = this.h, k = j * n + i;
+    return (h[k] * (1 - tx) + h[k + 1] * tx) * (1 - tz) + (h[k + n] * (1 - tx) + h[k + n + 1] * tx) * tz;
+  }
+  inside(x, z) { return Math.abs(x - this.cx) < this.w / 2 - this.cw && Math.abs(z - this.cz) < this.d / 2 - this.cd; }
+  _cells(x, z, rad, cb) {
+    const fx = (x - this.cx) / this.cw + (this.nx - 1) / 2, fz = (z - this.cz) / this.cd + (this.nz - 1) / 2;
+    const ri = Math.ceil(rad * 1.5 / this.cw), rj = Math.ceil(rad * 1.5 / this.cd);
+    const i0 = Math.max(0, Math.floor(fx) - ri), i1 = Math.min(this.nx - 1, Math.ceil(fx) + ri);
+    const j0 = Math.max(0, Math.floor(fz) - rj), j1 = Math.min(this.nz - 1, Math.ceil(fz) + rj);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const dx = (i - fx) * this.cw, dz = (j - fz) * this.cd, d2 = dx * dx + dz * dz;
+      if (d2 > rad * rad * 2.25) continue;
+      cb(j * this.nx + i, Math.exp(-d2 / (rad * rad * 0.5)));
+    }
+    return [i0, i1, j0, j1];
+  }
+  add(x, z, vol, rad = 0.8) {
+    let sum = 0; this._cells(x, z, rad, (k, w) => { sum += w; });
+    if (sum <= 0) return vol;
+    let over = 0;
+    const bb = this._cells(x, z, rad, (k, w) => {
+      this.h[k] += vol * w / sum / this.area;
+      if (this.h[k] > this.maxH) { over += (this.h[k] - this.maxH) * this.area; this.h[k] = this.maxH; }
+    });
+    this.relax(bb); this.dirty = true; return over;
+  }
+  remove(x, z, vol, rad = 0.9) {
+    let sum = 0; this._cells(x, z, rad, (k, w) => { sum += this.h[k] * w; });
+    if (sum <= 1e-6) return 0;
+    const take = Math.min(vol, sum * this.area);
+    const bb = this._cells(x, z, rad, (k, w) => { this.h[k] = Math.max(0, this.h[k] - take * this.h[k] * w / sum / this.area); });
+    this.relax(bb); this.dirty = true; return take;
+  }
+  relax(bb, iters = 6) {
+    let [i0, i1, j0, j1] = bb; const n = this.nx, h = this.h, limX = 0.72 * this.cw, limZ = 0.72 * this.cd;
+    for (let it = 0; it < iters; it++) {
+      i0 = Math.max(0, i0 - 1); j0 = Math.max(0, j0 - 1); i1 = Math.min(this.nx - 1, i1 + 1); j1 = Math.min(this.nz - 1, j1 + 1);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const a = j * n + i;
+        if (i < this.nx - 1) { const b = a + 1, df = h[a] - h[b]; if (Math.abs(df) > limX) { const m = (Math.abs(df) - limX) * 0.45 * Math.sign(df); h[a] -= m; h[b] += m; } }
+        if (j < this.nz - 1) { const b = a + n, df = h[a] - h[b]; if (Math.abs(df) > limZ) { const m = (Math.abs(df) - limZ) * 0.45 * Math.sign(df); h[a] -= m; h[b] += m; } }
+      }
+    }
+  }
+  volume() { let s = 0; for (let i = 0; i < this.h.length; i++) s += this.h[i]; return s * this.area; }
+  scale(k) { for (let i = 0; i < this.h.length; i++) this.h[i] *= k; this.dirty = true; }
+  clear() { this.h.fill(0); this.dirty = true; }
+  update() {
+    if (!this.dirty) return; this.dirty = false;
+    const pos = this.mesh.geometry.attributes.position;
+    for (let i = 0; i < this.h.length; i++) pos.setY(i, this.h[i] > 0.004 ? this.h[i] : this.hide);
+    pos.needsUpdate = true; this.mesh.geometry.computeVertexNormals();
+  }
+}
+export const quarryF = new SandField({ cx: PILE.x, cz: PILE.z, w: 34, d: 34, nx: 69, nz: 69 });
+quarryF.fill((x, z) => {
+  const d = Math.hypot(x - PILE.x, z - PILE.z); if (d >= PILE.r) return 0;
+  const t = 1 - d / PILE.r; return PILE.h * t * t * (3 - 2 * t) + 0.3 * Math.sin(x * 1.3) * Math.sin(z * 1.1) * t;
+});
+export const QUARRY_VOL0 = quarryF.volume();
+export const depotF = new SandField({ cx: DEPOT.x, cz: DEPOT.z, w: 46, d: 46, nx: 93, nz: 93 });
+export const fields = [quarryF, depotF];
+export function fieldAt(x, z) { for (const f of fields) if (f.inside(x, z)) return f; return null; }
+export function terrainH(x, z) { return baseH(x, z) + quarryF.sample(x, z) + depotF.sample(x, z); }
+export function surface(x, z) {
+  const d = Math.abs(z - roadZ(x)), sw = swampMask(x), r = rainMask(x) * G.weather;
+  return { mud: Math.max(sw, r * (d > ROAD_HW ? 0.35 : 0.12)), rain: r, road: d < ROAD_HW, sand: quarryF.sample(x, z) + depotF.sample(x, z) > 0.05, pad: padMasks(x, z) };
+}
+export const inDepot = (x, z) => (x - DEPOT.x) ** 2 + (z - DEPOT.z) ** 2 < DEPOT.r * DEPOT.r;
+export const inQuarry = (x, z) => x < -168 && Math.abs(z) < 75;
+
+/* ---------------- Osmon, quyosh, bulutlar, atrof-muhit yoritilishi ---------------- */
+export const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(52), THREE.MathUtils.degToRad(140));
+export const sky = new Sky(); sky.scale.setScalar(1800); scene.add(sky);
+const su = sky.material.uniforms;
+su.turbidity.value = 3.5; su.rayleigh.value = 1.4; su.mieCoefficient.value = 0.004; su.mieDirectionalG.value = 0.82; su.sunPosition.value.copy(SUN_DIR);
+export const cloudU = { uTime: { value: 0 }, uCover: { value: 0.52 }, uDark: { value: 0 }, uSun: { value: SUN_DIR.clone() } };
+export const clouds = new THREE.Mesh(new THREE.SphereGeometry(1500, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.ShaderMaterial({
+  uniforms: cloudU, transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
+  vertexShader: 'varying vec3 vDir; void main(){ vDir=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: `uniform float uTime,uCover,uDark; uniform vec3 uSun; varying vec3 vDir;
+    float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+    float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+    float fbm(vec2 p){ float v=0.,a=.5; for(int i=0;i<6;i++){ v+=a*noise(p); p=p*2.03+vec2(1.7,9.2); a*=.5; } return v; }
+    void main(){
+      vec3 d=normalize(vDir); if(d.y<=0.) discard;
+      vec2 uv=d.xz/(d.y+0.1)*1.3+uTime*vec2(0.006,0.002);
+      float n=fbm(uv*1.2); float c=smoothstep(uCover,uCover+0.3,n);
+      float shade=fbm(uv*1.2+vec2(0.15,0.1));
+      vec3 lit=vec3(1.0,0.98,0.95), dark=vec3(0.36,0.39,0.44);
+      vec3 col=mix(lit, lit*0.62, smoothstep(0.35,0.8,shade));
+      col=mix(col, dark*(0.8+0.3*shade), uDark);
+      col+=pow(max(dot(d,uSun),0.),12.)*0.35*(1.-uDark);
+      float a=c*smoothstep(0.,0.16,d.y)*(0.85+0.15*uDark);
+      gl_FragColor=vec4(col,a);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`
+}));
+clouds.renderOrder = -1; scene.add(clouds);
+{
+  const pm = new THREE.PMREMGenerator(renderer), env = new THREE.Scene();
+  const s2 = new Sky(); s2.scale.setScalar(900); env.add(s2);
+  for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) s2.material.uniforms[k].value = su[k].value;
+  s2.material.uniforms.sunPosition.value.copy(SUN_DIR);
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(800, 32), new THREE.MeshBasicMaterial({ color: 0x55603f })); ground.rotation.x = -Math.PI / 2; ground.position.y = -5; env.add(ground);
+  scene.environment = pm.fromScene(env, 0.02).texture;
+  pm.dispose();
+}
+export function updateSky(rainI, t) {
+  su.turbidity.value = lerp(3.5, 12, rainI); su.rayleigh.value = lerp(1.4, 0.6, rainI);
+  cloudU.uTime.value = t; cloudU.uCover.value = lerp(0.52, 0.12, rainI); cloudU.uDark.value = rainI;
+  scene.environmentIntensity = lerp(1, 0.45, rainI);
+}
+
+/* ---------------- Relyef (teksturali, aralashtirilgan) ---------------- */
+export const uWet = { value: 0 };
+export const terrainMat = new THREE.MeshStandardMaterial({ map: T.grass, normalMap: T.detailN, normalScale: new THREE.Vector2(0.8, 0.8), vertexColors: true, roughness: 0.95 });
+terrainMat.onBeforeCompile = sh => {
+  Object.assign(sh.uniforms, { tDirt: { value: T.dirt }, tMud: { value: T.mud }, tRock: { value: T.rock }, tGravel: { value: T.gravel }, tConc: { value: T.concrete }, tSand: { value: T.sand }, tPuddle: { value: T.puddle }, uWet });
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute vec4 splatA; attribute vec4 splatB; varying vec4 vA; varying vec4 vB;')
+    .replace('#include <uv_vertex>', '#include <uv_vertex>\nvA=splatA; vB=splatB;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', `#include <common>
+      uniform sampler2D tDirt,tMud,tRock,tGravel,tConc,tSand,tPuddle; uniform float uWet; varying vec4 vA; varying vec4 vB; float gPud; float gWet;`)
+    .replace('#include <map_fragment>', `
+      vec2 tuv=vMapUv;
+      vec3 cG=mix(texture2D(map,tuv).rgb, texture2D(map,tuv*0.23+0.31).rgb, 0.45);
+      vec3 cD=mix(texture2D(tDirt,tuv*0.8).rgb, texture2D(tDirt,tuv*0.21).rgb, 0.35);
+      vec3 cM=texture2D(tMud,tuv*0.9).rgb; vec3 cR=texture2D(tRock,tuv*0.45).rgb;
+      vec3 cV=texture2D(tGravel,tuv*0.9).rgb; vec3 cC=texture2D(tConc,tuv*0.3).rgb; vec3 cS=texture2D(tSand,tuv).rgb;
+      float wG=max(0.,1.-(vA.x+vA.y+vA.z+vA.w+vB.x+vB.y));
+      float ws=wG+vA.x+vA.y+vA.z+vA.w+vB.x+vB.y+1e-4;
+      vec3 col=(cG*wG+cD*vA.x+cM*vA.y+cR*vA.z+cV*vA.w+cC*vB.x+cS*vB.y)/ws;
+      gWet=clamp(vB.z*uWet,0.,1.);
+      float pz=texture2D(tPuddle,tuv*0.05).r;
+      gPud=smoothstep(0.56,0.62,pz)*gWet*clamp((vA.x+vA.y)*1.4,0.,1.);
+      col*=mix(1.0,0.72,gWet*0.85);
+      col=mix(col,col*0.3+vec3(0.015,0.02,0.025),gPud);
+      diffuseColor.rgb*=col;`)
+    .replace('#include <roughnessmap_fragment>', `float roughnessFactor=roughness; roughnessFactor=mix(roughnessFactor,0.6,vA.y); roughnessFactor=mix(roughnessFactor,0.7,gWet); roughnessFactor=mix(roughnessFactor,0.05,gPud);`)
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,gPud*0.95));');
+};
+export function buildTerrain() {
+  const geo = new THREE.PlaneGeometry(600, 300, Q.segX, Q.segZ); geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position, n = pos.count, uv = geo.attributes.uv;
+  const A = new Float32Array(n * 4), B = new Float32Array(n * 4), cols = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), h = baseH(x, z); pos.setY(i, h); uv.setXY(i, x / 5, z / 5);
+    const d = Math.abs(z - roadZ(x)), sw = swampMask(x), { q, dp } = padMasks(x, z);
+    const slope = Math.hypot(baseH(x + 1, z) - baseH(x - 1, z), baseH(x, z + 1) - baseH(x, z - 1)) / 2;
+    const road = (1 - smooth(ROAD_HW - 1.5, ROAD_HW + 1, d)) * (1 - Math.max(q, dp));
+    const shoulder = smooth(ROAD_HW + 4, ROAD_HW, d) * 0.35 * (1 - Math.max(q, dp));
+    const edge = clamp(smooth(115, 140, Math.abs(z)) + smooth(275, 295, Math.abs(x)) + smooth(0.55, 0.9, slope), 0, 1);
+    const mud = sw * (h < -1.6 ? 1 : 0.55 + 0.45 * road) + rainMask(x) * road * 0.25;
+    const sandNear = smooth(PILE.r + 5, PILE.r - 1, Math.hypot(x - PILE.x, z - PILE.z)) * q;
+    A[i * 4] = Math.max(road, shoulder) * (1 - sw * 0.7); A[i * 4 + 1] = mud; A[i * 4 + 2] = edge; A[i * 4 + 3] = q * (1 - sandNear);
+    B[i * 4] = dp; B[i * 4 + 1] = sandNear; B[i * 4 + 2] = Math.max(rainMask(x), sw * 0.8); B[i * 4 + 3] = 0;
+    const v = 0.92 + 0.16 * Math.sin(x * 0.11 + Math.sin(z * 0.07) * 2) * Math.cos(z * 0.13);
+    cols[i * 3] = v; cols[i * 3 + 1] = v; cols[i * 3 + 2] = v;
+  }
+  geo.setAttribute('splatA', new THREE.BufferAttribute(A, 4)); geo.setAttribute('splatB', new THREE.BufferAttribute(B, 4));
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, terrainMat); m.receiveShadow = true; scene.add(m);
+
+  // Botqoq suvi
+  const wg = new THREE.PlaneGeometry(88, 290, 1, 1); wg.rotateX(-Math.PI / 2);
+  const wuv = wg.attributes.uv; for (let i = 0; i < wuv.count; i++) wuv.setXY(i, wuv.getX(i) * 22, wuv.getY(i) * 72);
+  const wm = new THREE.MeshStandardMaterial({ map: T.water, normalMap: T.waterN, normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.05, metalness: 0.05, transparent: true, opacity: 0.9, envMapIntensity: 1.3 });
+  G.water = new THREE.Mesh(wg, wm); G.water.position.set(128, WATER_Y, 0); G.water.receiveShadow = true; scene.add(G.water);
+  // Botqoq tumani
+  G.mist = [];
+  const mistMat = new THREE.SpriteMaterial({ map: T.soft, color: 0xc9d2c8, transparent: true, opacity: 0.16, depthWrite: false, fog: true });
+  for (let i = 0; i < 26; i++) {
+    const s = new THREE.Sprite(mistMat); const x = 92 + rnd() * 75, z = roadZ(x) + (rnd() - 0.5) * 90;
+    s.position.set(x, -1.2 + rnd() * 1.2, z); s.scale.set(22 + rnd() * 18, 5 + rnd() * 3, 1); s.userData.v = 0.3 + rnd() * 0.5; scene.add(s); G.mist.push(s);
+  }
+}
+
+/* ---------------- O'simliklar ---------------- */
+export const treeCols = [], buildingCols = [];
+const windU = { value: 0 };
+G.windU = windU;
+function addWind(mat, amp, onlyTop = true) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uTime = windU;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+        vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+        #else
+        vec3 ip = vec3(0.);
+        #endif
+        float wk = ${onlyTop ? 'max(position.y,0.)' : '1.0'};
+        transformed.x += sin(uTime*1.6 + ip.x*0.35 + ip.z*0.21) * ${amp.toFixed(3)} * wk;
+        transformed.z += cos(uTime*1.3 + ip.x*0.17 + ip.z*0.33) * ${(amp * 0.7).toFixed(3)} * wk;`);
+  };
+}
+function jitter(geo, amt, seed) {
+  const r = mulberry(seed), p = geo.attributes.position, map = new Map();
+  for (let i = 0; i < p.count; i++) {
+    const key = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
+    if (!map.has(key)) map.set(key, [(r() - 0.5) * amt, (r() - 0.5) * amt, (r() - 0.5) * amt]);
+    const o = map.get(key); p.setXYZ(i, p.getX(i) + o[0], p.getY(i) + o[1], p.getZ(i) + o[2]);
+  }
+  geo.computeVertexNormals(); return geo;
+}
+function aoColor(geo, y0, y1, dark = 0.45) {
+  const p = geo.attributes.position, c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) { const k = lerp(dark, 1, smooth(y0, y1, p.getY(i))); c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = k; }
+  geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); return geo;
+}
+function okSpot(x, z, minRoad = ROAD_HW + 6) {
+  const d = Math.abs(z - roadZ(x)); if (d < minRoad) return false;
+  const { q, dp } = padMasks(x, z); if (q > 0.05 || dp > 0.05) return false;
+  if (Math.hypot(x - PILE.x, z - PILE.z) < PILE.r + 6) return false;
+  return true;
+}
+export function buildVegetation() {
+  const mtx = new THREE.Matrix4(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color(), e = new THREE.Euler();
+  // Igna bargli daraxt
+  const pineParts = [];
+  for (let k = 0; k < 4; k++) { const g = new THREE.ConeGeometry(2.1 - k * 0.42, 2.6, 9, 2).toNonIndexed(); g.translate(0, 2.6 + k * 1.35, 0); pineParts.push(jitter(g, 0.35, 100 + k)); }
+  const pineG = aoColor(mergeGeometries(pineParts), 1.5, 7.5, 0.35);
+  const trunkG = new THREE.CylinderGeometry(0.14, 0.32, 3.4, 7); trunkG.translate(0, 1.7, 0);
+  // Bargli daraxt
+  const leafParts = [];
+  for (let k = 0; k < 7; k++) { const g = new THREE.IcosahedronGeometry(1.1 + (k % 3) * 0.3, 1); const a = k / 7 * 6.28; g.translate(Math.cos(a) * (k ? 1.1 : 0), 3.6 + (k % 2) * 0.9 + (k ? 0 : 1), Math.sin(a) * (k ? 1.1 : 0)); leafParts.push(jitter(g, 0.3, 200 + k)); }
+  const leafG = aoColor(mergeGeometries(leafParts), 2.5, 5.5, 0.4);
+  const deadParts = [new THREE.CylinderGeometry(0.1, 0.28, 5, 6).translate(0, 2.5, 0).toNonIndexed()];
+  for (let k = 0; k < 3; k++) { const g = new THREE.CylinderGeometry(0.03, 0.09, 1.8, 5).toNonIndexed(); g.translate(0, 0.9, 0); g.rotateZ(0.9 * (k % 2 ? 1 : -1)); g.rotateY(k * 2.1); g.translate(0, 2.6 + k * 0.7, 0); deadParts.push(g); }
+  const deadG = mergeGeometries(deadParts);
+  const pineMat = new THREE.MeshStandardMaterial({ map: T.needles, vertexColors: true, roughness: 0.9 }); addWind(pineMat, 0.05);
+  const leafMat = new THREE.MeshStandardMaterial({ map: T.leaves, vertexColors: true, roughness: 0.85 }); addWind(leafMat, 0.08);
+  const N = Q.trees;
+  const trunks = new THREE.InstancedMesh(trunkG, MAT.bark, N), pines = new THREE.InstancedMesh(pineG, pineMat, N), leafs = new THREE.InstancedMesh(leafG, leafMat, N), deads = new THREE.InstancedMesh(deadG, MAT.bark, 80);
+  for (const m of [trunks, pines, leafs, deads]) { m.castShadow = true; m.receiveShadow = true; }
+  let nt = 0, np = 0, nl = 0, nd = 0;
+  for (let t = 0; t < N * 25 && nt < N; t++) {
+    const near = rnd() < 0.55;
+    const x = -290 + rnd() * 580, z = near ? roadZ(x) + (rnd() < 0.5 ? -1 : 1) * (ROAD_HW + 8 + rnd() * 50) : -140 + rnd() * 280;
+    if (!okSpot(x, z, ROAD_HW + 7)) continue;
+    const h = baseH(x, z); if (h < -1.9) continue;
+    const s = 0.75 + rnd() * 0.75;
+    p.set(x, h - 0.15, z); qt.setFromEuler(e.set((rnd() - 0.5) * 0.08, rnd() * 6.28, (rnd() - 0.5) * 0.08)); sc.set(s, s * (0.85 + rnd() * 0.3), s); mtx.compose(p, qt, sc);
+    if (swampMask(x) > 0.5) { if (nd < 80 && rnd() < 0.5) { deads.setMatrixAt(nd++, mtx); treeCols.push({ x, z, r: 0.35 * s }); } continue; }
+    trunks.setMatrixAt(nt++, mtx);
+    if (rnd() < 0.55) { pines.setMatrixAt(np, mtx); pines.setColorAt(np++, col.setHSL(0.3 + rnd() * 0.05, 0.35, 0.55 + rnd() * 0.25)); }
+    else { leafs.setMatrixAt(nl, mtx); leafs.setColorAt(nl++, col.setHSL(0.2 + rnd() * 0.08, 0.5, 0.55 + rnd() * 0.3)); }
+    treeCols.push({ x, z, r: 0.5 * s });
+  }
+  trunks.count = nt; pines.count = np; leafs.count = nl; deads.count = nd;
+  scene.add(trunks, pines, leafs, deads);
+
+  // O't tuplamlari
+  const bladeG = new THREE.BufferGeometry(), bp = [], bu = [], bn = [], bi = [];
+  for (let k = 0; k < 3; k++) {
+    const a = k / 3 * Math.PI, c = Math.cos(a) * 0.55, s = Math.sin(a) * 0.55, o = bp.length / 3;
+    bp.push(-c, 0, -s, c, 0, s, c, 0.75, s, -c, 0.75, -s); bu.push(0, 0, 1, 0, 1, 1, 0, 1); bn.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+    bi.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  }
+  bladeG.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3)); bladeG.setAttribute('uv', new THREE.Float32BufferAttribute(bu, 2));
+  bladeG.setAttribute('normal', new THREE.Float32BufferAttribute(bn, 3)); bladeG.setIndex(bi);
+  const bladeMat = new THREE.MeshStandardMaterial({ map: T.blade, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9 }); addWind(bladeMat, 0.14);
+  const GN = Q.grass, grass = new THREE.InstancedMesh(bladeG, bladeMat, Math.max(1, GN));
+  grass.receiveShadow = true;
+  let ng = 0;
+  for (let t = 0; t < GN * 4 && ng < GN; t++) {
+    const near = rnd() < 0.7;
+    const x = -292 + rnd() * 584, z = near ? roadZ(x) + (rnd() < 0.5 ? -1 : 1) * (ROAD_HW + 1.2 + rnd() * 40) : -140 + rnd() * 280;
+    if (!okSpot(x, z, ROAD_HW + 1.2)) continue;
+    const h = baseH(x, z); if (h < WATER_Y + 0.05) continue;
+    if (smooth(115, 140, Math.abs(z)) > 0.3 || smooth(275, 295, Math.abs(x)) > 0.3) continue;
+    if (Math.hypot(baseH(x + 1, z) - baseH(x - 1, z), baseH(x, z + 1) - baseH(x, z - 1)) / 2 > 0.5) continue;
+    const sw = swampMask(x), s = (0.7 + rnd() * 0.8) * (sw > 0.5 ? 1.6 : 1);
+    p.set(x, h - 0.03, z); qt.setFromEuler(e.set(0, rnd() * 6.28, 0)); sc.set(s, s * (0.8 + rnd() * 0.6), s); mtx.compose(p, qt, sc);
+    grass.setMatrixAt(ng, mtx);
+    grass.setColorAt(ng++, sw > 0.5 ? col.setHSL(0.14 + rnd() * 0.05, 0.3, 0.36 + rnd() * 0.12) : col.setHSL(0.17 + rnd() * 0.07, 0.32, 0.38 + rnd() * 0.16));
+  }
+  grass.count = ng; if (ng) scene.add(grass);
+
+  // Butalar va toshlar
+  const bushG = aoColor(jitter(new THREE.IcosahedronGeometry(0.9, 1), 0.35, 301), -0.6, 0.8, 0.45);
+  const bush = new THREE.InstancedMesh(bushG, leafMat, Q.bushes); bush.castShadow = true; bush.receiveShadow = true;
+  const rockG = jitter(new THREE.DodecahedronGeometry(1, 1), 0.45, 302);
+  const rocks = new THREE.InstancedMesh(rockG, MAT.stone, 160); rocks.castShadow = true; rocks.receiveShadow = true;
+  let nb = 0, nr = 0;
+  for (let t = 0; t < 6000 && (nb < Q.bushes || nr < 160); t++) {
+    const x = -290 + rnd() * 580, z = roadZ(x) + (rnd() < 0.5 ? -1 : 1) * (ROAD_HW + 2.5 + rnd() * 60);
+    if (!okSpot(x, z, ROAD_HW + 2.5)) continue;
+    const h = baseH(x, z); if (h < -1.9) continue;
+    const s = 0.5 + rnd() * 1.1;
+    if (nb < Q.bushes && rnd() < 0.6) {
+      p.set(x, h + 0.2 * s, z); qt.setFromEuler(e.set(0, rnd() * 6, 0)); sc.set(s * 1.3, s * 0.8, s * 1.2); mtx.compose(p, qt, sc);
+      bush.setMatrixAt(nb, mtx); bush.setColorAt(nb++, col.setHSL(0.22 + rnd() * 0.06, 0.4, 0.5 + rnd() * 0.25));
+    } else if (nr < 160) {
+      p.set(x, h - 0.2 * s, z); qt.setFromEuler(e.set(rnd() * 3, rnd() * 6, rnd() * 3)); sc.set(s, s * 0.6, s * 0.9); mtx.compose(p, qt, sc);
+      rocks.setMatrixAt(nr++, mtx); if (s > 0.9) treeCols.push({ x, z, r: s * 0.8 });
+    }
+  }
+  bush.count = nb; rocks.count = nr; scene.add(bush, rocks);
+}
+
+/* ---------------- Inshootlar ---------------- */
+function signTex(text, bg, fg) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 192; const c = cv.getContext('2d');
+  c.fillStyle = bg; c.fillRect(0, 0, 512, 192); c.strokeStyle = fg; c.lineWidth = 12; c.strokeRect(12, 12, 488, 168);
+  c.fillStyle = fg; c.font = 'bold 60px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 256, 98);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function makeSign(text, x, side, bg = '#ffcc00', fg = '#111') {
+  const g = new THREE.Group(), z = roadZ(x) + side * (ROAD_HW + 3);
+  mesh(g, new THREE.BoxGeometry(4, 1.5, 0.06), [new THREE.MeshStandardMaterial({ color: 0x777777 }), new THREE.MeshStandardMaterial({ color: 0x777777 }), new THREE.MeshStandardMaterial({ color: 0x777777 }), new THREE.MeshStandardMaterial({ color: 0x777777 }), new THREE.MeshStandardMaterial({ map: signTex(text, bg, fg), roughness: 0.5 }), MAT.steel], [0, 3, 0]);
+  cyl(g, 0.06, 0.06, 3.2, [-1.6, 1.6, -0.08], MAT.steel); cyl(g, 0.06, 0.06, 3.2, [1.6, 1.6, -0.08], MAT.steel);
+  g.position.set(x, baseH(x, z), z); g.rotation.y = -Math.PI / 2 + 0.25 * side; scene.add(g);
+}
+function addStatic(obj, x, z, r) { obj.position.set(x, baseH(x, z), z); scene.add(obj); if (r) buildingCols.push({ x, z, r }); return obj; }
+export function buildProps() {
+  makeSign('KARYER', -178, 1, '#ffffff');
+  makeSign("⚠ YOMG'IR ZONASI", -150, -1);
+  makeSign("⚠ CHUQUR YO'L", -118, 1);
+  makeSign('⚠ BOTQOQLIK', 72, -1);
+  makeSign('OMBOR →', 205, 1, '#2e7d32', '#ffffff');
+
+  // Yo'l ustunchalari
+  const postG = new THREE.CylinderGeometry(0.07, 0.08, 1.1, 8); postG.translate(0, 0.55, 0);
+  const refG = new THREE.BoxGeometry(0.1, 0.16, 0.18); refG.translate(0, 0.92, 0);
+  const posts = new THREE.InstancedMesh(postG, new THREE.MeshStandardMaterial({ color: 0xeeeeee, roughness: 0.5 }), 90), refl = new THREE.InstancedMesh(refG, MAT.redLamp, 90);
+  const mtx = new THREE.Matrix4(); let n = 0;
+  for (let x = -176; x < 214 && n < 88; x += 10) for (const sd of [-1, 1]) {
+    const z = roadZ(x) + sd * (ROAD_HW + 0.9); mtx.makeTranslation(x, baseH(x, z), z); posts.setMatrixAt(n, mtx); refl.setMatrixAt(n++, mtx);
+  }
+  posts.count = refl.count = n; posts.castShadow = true; scene.add(posts, refl);
+
+  // Elektr ustunlari va simlar
+  const tops = [];
+  for (let x = -165; x < 225; x += 38) {
+    const z = roadZ(x) - (ROAD_HW + 9), g = new THREE.Group();
+    cyl(g, 0.12, 0.17, 9, [0, 4.5, 0], MAT.wood); box(g, [2.4, 0.14, 0.14], [0, 8.4, 0], MAT.wood);
+    for (const ox of [-1, 0, 1]) cyl(g, 0.05, 0.06, 0.2, [ox, 8.55, 0], MAT.white);
+    addStatic(g, x, z, 0.3); g.rotation.y = Math.atan2(roadZ(x + 1) - roadZ(x - 1), 2);
+    tops.push(g);
+  }
+  scene.updateMatrixWorld(true);
+  const wireMat = new THREE.LineBasicMaterial({ color: 0x222222 });
+  for (let i = 0; i < tops.length - 1; i++) for (const ox of [-1, 0, 1]) {
+    const a = tops[i].localToWorld(new THREE.Vector3(ox, 8.65, 0)), b = tops[i + 1].localToWorld(new THREE.Vector3(ox, 8.65, 0)), pts = [];
+    for (let k = 0; k <= 12; k++) { const t = k / 12; const v = a.clone().lerp(b, t); v.y -= Math.sin(t * Math.PI) * 1.1; pts.push(v); }
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireMat));
+  }
+
+  // OMBOR: ombor binosi, ofis, chiroq ustunlari, beton to'siqlar
+  const wh = new THREE.Group(), wallMat = MAT.wall.clone(); wallMat.map = T.corrugated.clone(); wallMat.map.repeat.set(6, 1); wallMat.map.needsUpdate = true;
+  box(wh, [28, 9, 13], [0, 4.5, 0], wallMat);
+  const roofMat = MAT.roof.clone(); roofMat.map = T.corrugated.clone(); roofMat.map.repeat.set(8, 2); roofMat.map.needsUpdate = true;
+  const r1 = box(wh, [28.6, 0.25, 7.6], [0, 10.35, -3.2], roofMat); r1.rotation.x = 0.42;
+  const r2 = box(wh, [28.6, 0.25, 7.6], [0, 10.35, 3.2], roofMat); r2.rotation.x = -0.42;
+  box(wh, [28, 2.8, 0.3], [0, 10.2, -6.4], wallMat); box(wh, [28, 2.8, 0.3], [0, 10.2, 6.4], wallMat);
+  for (const ox of [-7, 7]) { box(wh, [7.5, 6.5, 0.15], [ox, 3.25, 6.55], MAT.steelDark); for (let k = 0; k < 9; k++) box(wh, [7.5, 0.05, 0.05], [ox, 0.5 + k * 0.7, 6.64], MAT.steel, false); }
+  box(wh, [10, 0.6, 0.2], [0, 8, 6.6], new THREE.MeshStandardMaterial({ map: signTex('OMBOR', '#1b5e20', '#ffffff') }));
+  addStatic(wh, DEPOT.x, DEPOT.z - 36);
+  for (let i = -3; i <= 3; i++) buildingCols.push({ x: DEPOT.x + i * 4.2, z: DEPOT.z - 36, r: 7 });
+  const office = new THREE.Group();
+  box(office, [8, 3.2, 5], [0, 1.6, 0], MAT.white); box(office, [8.4, 0.2, 5.4], [0, 3.3, 0], MAT.steelDark);
+  for (const ox of [-2.5, 0, 2.5]) box(office, [1.4, 1.0, 0.05], [ox, 1.9, 2.52], MAT.glass, false);
+  box(office, [1, 2.1, 0.06], [3.3, 1.05, 2.53], MAT.steelDark, false);
+  addStatic(office, DEPOT.x + 26, DEPOT.z - 30, 4.5); office.rotation.y = -0.3;
+  for (const [ox, oz] of [[-24, 24], [24, 24], [-24, -22], [24, -22]]) {
+    const l = new THREE.Group(); cyl(l, 0.12, 0.18, 12, [0, 6, 0], MAT.steel); box(l, [1.6, 0.3, 0.6], [0, 12, 0.3], MAT.steelDark); box(l, [1.4, 0.06, 0.5], [0, 11.84, 0.3], MAT.lamp, false);
+    addStatic(l, DEPOT.x + ox, DEPOT.z + oz, 0.3); l.rotation.y = Math.atan2(-ox, -oz);
+  }
+  const barrierG = new THREE.CylinderGeometry(0.25, 0.42, 0.85, 4, 1); barrierG.rotateY(Math.PI / 4); barrierG.scale(1, 1, 4.2); barrierG.translate(0, 0.42, 0);
+  for (let i = -5; i <= 5; i++) {
+    const b = new THREE.Mesh(barrierG, MAT.concrete); b.castShadow = b.receiveShadow = true;
+    const z = DEPOT.z + i * 3.1; addStatic(b, DEPOT.x + 36, z, 0.6);
+  }
+  // tushirish doirasi
+  const ring = new THREE.Mesh(new THREE.RingGeometry(DEPOT.r - 0.7, DEPOT.r, 72), new THREE.MeshBasicMaterial({ color: 0xffcc00, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(DEPOT.x, 0.03, DEPOT.z); scene.add(ring);
+
+  // Yoqilg'i shoxobchalari
+  const fuel = (x, z, rot) => {
+    const g = new THREE.Group();
+    rbox(g, [0.9, 1.9, 0.7], [0, 0.95, 0], MAT.red, 0.06); box(g, [0.6, 0.45, 0.04], [0, 1.4, 0.36], MAT.lamp, false);
+    cyl(g, 0.03, 0.03, 1.0, [0.5, 1.2, 0.2], MAT.black, [0.4, 0, 0.3]);
+    box(g, [5, 0.35, 4], [0, 4.3, 0], MAT.white); box(g, [5.05, 0.18, 4.05], [0, 4.05, 0], MAT.red, false);
+    for (const ox of [-2, 2]) cyl(g, 0.12, 0.12, 4.2, [ox, 2.1, 0], MAT.steel);
+    box(g, [1.4, 0.4, 1.4], [0, 0.2, 0], MAT.concrete);
+    addStatic(g, x, z, 1); g.rotation.y = rot;
+  };
+  fuel(DEPOT.x - 12, DEPOT.z + 25, 0);
+  fuel(-205, -48, 0.4);
+
+  // KARYER: maydalash qurilmasi va konveyer (uyumni to'ldiradi)
+  const plant = new THREE.Group();
+  const hop = cyl(plant, 2.4, 0.9, 2.4, [0, 6.2, 0], MAT.yellowDark, [0, Math.PI / 4, 0], 4); hop.scale.set(1, 1, 1);
+  rbox(plant, [3.4, 2.6, 3.4], [0, 3.6, 0], MAT.yellow, 0.1);
+  for (const [ox, oz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) box(plant, [0.25, 4.6, 0.25], [ox, 2.3, oz], MAT.steelDark);
+  box(plant, [4.4, 0.15, 4.4], [0, 4.95, 0], MAT.steel);
+  addStatic(plant, -268, -50, 3);
+  const c0 = new THREE.Vector3(-266.5, 3.2, -48), c1 = new THREE.Vector3(PILE.x - 1, 10.5, PILE.z - 1);
+  const cv = new THREE.Group(), dir = c1.clone().sub(c0), L = dir.length();
+  box(cv, [1.0, 0.35, L], [0, 0, L / 2], MAT.yellowDark); box(cv, [0.8, 0.05, L], [0, 0.2, L / 2], MAT.black, false);
+  for (let k = 1; k < L; k += 1.8) box(cv, [1.2, 0.08, 0.08], [0, 0.26, k], MAT.steel, false);
+  cv.position.copy(c0); cv.lookAt(c1); scene.add(cv);
+  for (let k = 0.3; k < 0.95; k += 0.22) {
+    const pt = c0.clone().lerp(c1, k), hgt = pt.y - baseH(pt.x, pt.z);
+    if (Math.hypot(pt.x - PILE.x, pt.z - PILE.z) < PILE.r - 1) continue;
+    const leg = new THREE.Group(); box(leg, [0.18, hgt, 0.18], [-0.45, hgt / 2, 0], MAT.steelDark); box(leg, [0.18, hgt, 0.18], [0.45, hgt / 2, 0], MAT.steelDark);
+    addStatic(leg, pt.x, pt.z); leg.lookAt(c1.x, leg.position.y, c1.z);
+  }
+  G.conveyorEnd = c1.clone().add(new THREE.Vector3(0, -0.3, 0));
+  // Karyer budkasi
+  const cab = new THREE.Group();
+  rbox(cab, [6.2, 2.9, 2.6], [0, 1.45, 0], new THREE.MeshStandardMaterial({ color: 0x2f6fa8, roughness: 0.5, metalness: 0.3, map: T.grime }), 0.05);
+  box(cab, [6.6, 0.15, 3.0], [0, 2.98, 0], MAT.steelDark);
+  for (const ox of [-1.6, 1.6]) box(cab, [1.3, 0.9, 0.05], [ox, 1.8, 1.32], MAT.glass, false);
+  box(cab, [0.9, 2.0, 0.05], [0, 1.0, 1.32], MAT.steelDark, false);
+  addStatic(cab, -222, 50); buildingCols.push({ x: -224.5, z: 50, r: 1.8 }, { x: -219.5, z: 50, r: 1.8 }, { x: -222, z: 50, r: 1.8 });
+}

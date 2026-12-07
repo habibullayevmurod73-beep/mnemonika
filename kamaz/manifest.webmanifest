@@ -1,0 +1,18 @@
+{
+  "name": "Yuk Tashuvchi 3D",
+  "short_name": "Yuk 3D",
+  "description": "Kamaz, ekskavator va kran bilan qum va tosh tashish — 3D o'yin",
+  "lang": "uz",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1b2229",
+  "theme_color": "#1b2229",
+  "categories": ["games", "simulation"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
