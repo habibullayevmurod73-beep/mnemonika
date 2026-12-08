@@ -117,7 +117,14 @@
 <script type="importmap">
 { "imports": {
   "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
-  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
+  "./js/core.js": "./js/core.js?v=25",
+  "./js/world.js": "./js/world.js?v=25",
+  "./js/fx.js": "./js/fx.js?v=25",
+  "./js/cockpit.js": "./js/cockpit.js?v=25",
+  "./js/vehicles.js": "./js/vehicles.js?v=25",
+  "./js/vehicles2.js": "./js/vehicles2.js?v=25",
+  "./js/timber.js": "./js/timber.js?v=25"
 } }
 </script>
 </head>
@@ -180,6 +187,31 @@
 
 <div id="rotate"><div>📱</div>Telefonni yotqizib (gorizontal) ushlang</div>
 
-<script type="module" src="js/main.js"></script>
+<script>
+/* Himoya: eski kesh yoki xato sabab o'yin ochilmasa — yangilash oynasi */
+(function () {
+  var shown = false;
+  function fix(why) {
+    if (shown) return; shown = true;
+    var d = document.createElement('div');
+    d.style.cssText = 'position:fixed;inset:0;z-index:99;background:rgba(15,20,26,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#fff;font:16px system-ui;text-align:center;padding:24px';
+    d.innerHTML = '<div style="font-size:44px">🔄</div><b style="font-size:20px">O&#39;yin yangilanishi kerak</b><div style="opacity:.8;max-width:420px">Yangi versiya yuklandi. Eski fayllarni tozalab qayta ochish uchun tugmani bosing.</div><button style="font:700 17px system-ui;padding:14px 26px;border-radius:12px;border:0;background:#e25f1c;color:#fff">Yangilash</button><small style="opacity:.45">' + (why || '') + '</small>';
+    d.querySelector('button').onclick = function () {
+      var p = [];
+      if (navigator.serviceWorker) p.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }));
+      if (window.caches) p.push(caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n.indexOf('yuk3d') === 0; }).map(function (n) { return caches.delete(n); })); }));
+      Promise.all(p).catch(function () {}).then(function () { location.replace(location.pathname + '?r=' + Date.now()); });
+    };
+    document.body.appendChild(d);
+  }
+  window.__yukFix = fix;
+  addEventListener('error', function (e) { if (!window.__yukOK) fix(e.message || 'xato'); });
+  addEventListener('unhandledrejection', function (e) { if (!window.__yukOK) fix(String(e.reason || 'xato')); });
+  setTimeout(function () { var b = document.getElementById('startBtn'); if (b && b.disabled) fix('yuklanmadi'); }, 25000);
+  function chk(n) { setTimeout(function () { if (window.__yukOK) return; if (document.visibilityState !== 'visible') return chk(n); fix('kadr chizilmadi'); }, n); }
+  document.addEventListener('click', function (e) { if (e.target && e.target.id === 'startBtn') chk(6000); });
+})();
+</script>
+<script type="module" src="js/main.js?v=25"></script>
 </body>
 </html>

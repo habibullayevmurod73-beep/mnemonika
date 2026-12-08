@@ -1,6 +1,6 @@
 /* Yuk Tashuvchi 3D — offline ishlash uchun service worker.
    Yangi versiya chiqarganda VERSION ni o'zgartiring. */
-const VERSION = 'yuk3d-v2.4';
+const VERSION = 'yuk3d-v2.5';
 const THREE_URL = 'https://unpkg.com/three@0.170.0/';
 const APP = [
   './', './index.html', './manifest.webmanifest',
@@ -34,7 +34,7 @@ self.addEventListener('fetch', e => {
   if (url.origin !== location.origin) return;
   // O'yin fayllari: avval tarmoq (yangilanish uchun), internet bo'lmasa — kesh
   e.respondWith(
-    fetch(req).then(r => { if (r.ok) { const cp = r.clone(); caches.open(VERSION).then(c => c.put(req, cp)); } return r; })
+    fetch(req, { cache: 'no-cache' }).then(r => { if (r.ok) { const cp = r.clone(); caches.open(VERSION).then(c => c.put(req, cp)); } return r; })
       .catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('./index.html')))
   );
 });

@@ -723,8 +723,11 @@ let last = performance.now(), hudT = 0, saveT = 0, yardT = 0, flash = 0, rainI =
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  tick(dt);
+  tick(dt); window.__yukOK = true;
 }
+// Telefon videokartasi xotirasi tugasa (kontekst yo'qoladi) — tiklanganda qayta yuklash
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); toast("⚠ Grafika qayta ishga tushirilmoqda... Garajda sifatni pasaytiring", '#ffb74d'); });
+canvas.addEventListener('webglcontextrestored', () => location.reload());
 window.__yuk.cam = cam;
 window.__yuk.step = (sec, render = false) => { for (let t = 0; t < sec; t += 1 / 30) tick(1 / 30, !render); if (render) renderer.render(scene, camera); };
 function tick(dt, noRender) {
