@@ -70,7 +70,9 @@ function headLight(g, z) {
 }
 /** Bo'g'imli to'sin (ikki nuqta orasida, har kadrda yangilanadi) */
 function beam(parent, w, h, mat) { const m = box(parent, [w, h, 1], [0, 0, 0], mat); m.userData.keep = true; return m; }
-function setBeam(m, a, b) { m.position.copy(a).add(b).multiplyScalar(0.5); m.scale.z = a.distanceTo(b); m.lookAt(b); }
+const ZV = new THREE.Vector3(0, 0, 1);
+/** a, b — ota-guruhning lokal koordinatalarida (lookAt dunyo koordinatasini kutadi, shuning uchun kvaternion) */
+function setBeam(m, a, b) { m.position.copy(a).add(b).multiplyScalar(0.5); tC.subVectors(b, a); m.scale.z = tC.length(); m.quaternion.setFromUnitVectors(ZV, tC.normalize()); }
 
 /* ======================= BULDOZER ======================= */
 export class Bulldozer extends Vehicle {
@@ -83,10 +85,24 @@ export class Bulldozer extends Vehicle {
     this.blob(3.4, 6.4);
     this.beltMats = trackSet(g, { len: 2.9, r: 0.42, w: 0.56, x: 1.05, rollers: 6 });
     box(g, [1.45, 0.5, 3.3], [0, 0.62, 0], MAT.chassis);
-    for (const sd of [-1, 1]) rbox(g, [0.7, 0.06, 3.5], [sd * 1.05, 0.95, 0], Y, 0.02);
+    // gusenitsa ustidagi qanotlar (old uchi qiya), tutqichlar, zinapoya
+    for (const sd of [-1, 1]) {
+      mesh(g, sideProfile([[-1.75, 0.92], [1.45, 0.92], [1.7, 0.78], [1.7, 0.84], [1.45, 0.98], [-1.75, 0.98]], 0.66, 0.01), Y, [sd * 1.05, 0, 0]);
+      box(g, [0.04, 0.04, 2.2], [sd * 1.36, 1.38, -0.55], MAT.black, false);
+      for (const z of [-1.55, -0.45, 0.5]) box(g, [0.035, 0.42, 0.035], [sd * 1.36, 1.17, z], MAT.black, false);
+      box(g, [0.3, 0.03, 0.22], [sd * 1.42, 0.62, -0.9], MAT.steelDark, false);
+      box(g, [0.03, 0.34, 0.03], [sd * 1.56, 0.78, -0.9], MAT.steelDark, false);
+      // ko'zgu
+      box(g, [0.02, 0.02, 0.32], [sd * 0.78, 2.5, 0.2], MAT.black, false); box(g, [0.03, 0.22, 0.14], [sd * 0.8, 2.42, 0.36], MAT.chrome, false);
+      // dvigatel yon panellari va faralari
+      lamp(g, MAT.lamp, [0.05, 0.12, 0.16], [sd * 0.7, 1.3, 1.85]);
+      box(g, [0.04, 0.5, 1.6], [sd * 0.69, 1.18, 1.05], MAT.steelDark, false);
+    }
     // dvigatel kapoti, panjara, quvurlar
     mesh(g, sideProfile([[0.05, 0.9], [2.05, 0.9], [2.05, 1.4], [1.9, 1.52], [0.05, 1.6]], 1.38, 0.05), Y);
     box(g, [1.12, 0.42, 0.04], [0, 1.16, 2.08], MAT.black, false);
+    for (const sx of [-0.62, 0.62]) box(g, [0.1, 0.52, 0.08], [sx, 1.16, 2.1], Y, false);
+    box(g, [1.34, 0.08, 0.08], [0, 1.44, 2.1], Y, false); box(g, [1.34, 0.08, 0.08], [0, 0.92, 2.1], Y, false);
     for (let i = 0; i < 5; i++) box(g, [1.06, 0.025, 0.05], [0, 0.99 + i * 0.085, 2.1], MAT.steelDark, false);
     for (const sd of [-1, 1]) for (let i = 0; i < 5; i++) box(g, [0.02, 0.3, 0.08], [sd * 0.7, 1.22, 0.5 + i * 0.25], MAT.black, false);
     cyl(g, 0.07, 0.07, 1.1, [-0.36, 2.12, 1.45], MAT.steelDark, [0, 0, 0], 10); cyl(g, 0.08, 0.075, 0.06, [-0.36, 2.69, 1.45], MAT.black, [0.3, 0, 0], 10, false);
@@ -98,14 +114,23 @@ export class Bulldozer extends Vehicle {
     ck.wipers = [{ arm: wiper(g, [-0.56, 1.56, 0.07], 0.75, 0), rest: -0.05, dir: 1, sweep: -1.2 }]; ck.wst = { ph: 0 };
     cyl(g, 0.06, 0.08, 0.14, [0.45, 2.88, -0.9], MAT.amber, [0, 0, 0], 12, false);
     for (const sx of [-0.4, 0.4]) lamp(g, MAT.lamp, [0.18, 0.12, 0.05], [sx, 2.72, 0.1]);
-    // orqa: bak, riper (yer yumshatgich), chiroqlar
-    rbox(g, [1.7, 0.6, 0.5], [0, 1.2, -1.85], Y, 0.05);
-    box(g, [1.7, 0.18, 0.22], [0, 0.95, -2.3], MAT.steelDark);
-    const sh = box(g, [0.14, 1.1, 0.26], [0, 0.55, -2.45], MAT.steelDark); sh.rotation.x = 0.25;
-    box(g, [0.12, 0.08, 0.3], [0, 0.02, -2.3], MAT.steel, false);
-    for (const sx of [-0.65, 0.65]) lamp(g, MAT.redLamp, [0.14, 0.1, 0.02], [sx, 1.4, -2.11]);
+    // orqa: yoqilg'i baki, riper (yer yumshatgich) — parallelogramm, tish, silindrlar
+    rbox(g, [1.7, 0.6, 0.5], [0, 1.22, -1.85], Y, 0.05);
+    cyl(g, 0.07, 0.07, 0.06, [0.5, 1.55, -1.85], MAT.black, [0, 0, 0], 12, false);
+    box(g, [1.3, 0.5, 0.3], [0, 0.7, -2.0], MAT.steelDark);
+    for (const sx of [-0.5, 0.5]) {
+      strut(g, sx, [-2.05, 0.92], [-2.75, 0.78], 0.09, 0.12, MAT.steelDark);
+      strut(g, sx, [-2.05, 0.5], [-2.75, 0.45], 0.09, 0.12, MAT.steelDark);
+      strut(g, sx * 0.55, [-1.9, 1.2], [-2.7, 0.95], 0.08, 0.08, MAT.chrome, false);
+      strut(g, sx * 0.55, [-1.9, 1.2], [-2.3, 1.08], 0.12, 0.12, MAT.steelDark, false);
+    }
+    box(g, [1.3, 0.22, 0.3], [0, 0.62, -2.8], Y);
+    const sh = box(g, [0.12, 1.05, 0.28], [0, 0.42, -2.85], MAT.steelDark); sh.rotation.x = -0.12;
+    const tip = box(g, [0.1, 0.1, 0.3], [0, -0.06, -2.74], MAT.steel, false); tip.rotation.x = 0.5;
+    for (const sx of [-0.65, 0.65]) lamp(g, MAT.redLamp, [0.14, 0.1, 0.02], [sx, 1.42, -2.11]);
+    for (const sx of [-0.45, 0.45]) lamp(g, MAT.lamp, [0.14, 0.1, 0.05], [sx, 2.72, -1.58]);
     for (const sd of [-1, 1]) box(g, [0.3, 0.04, 0.4], [sd * 0.82, 0.98, -0.6], MAT.steel, false);
-    this.rearHitch = anchor(g, [0, 0.9, -2.55]);
+    this.rearHitch = anchor(g, [0, 0.9, -3.0]);
     freeze(g);
     // pichoq (otval)
     const bl = this.blade = new THREE.Group(); bl.position.set(0, 0, 2.62); g.add(bl);
@@ -113,13 +138,18 @@ export class Bulldozer extends Vehicle {
     for (let i = 0; i <= 10; i++) { const t = i / 10, z = 0.06 - 0.27 * Math.sin(Math.PI * t) + 0.08 * t, y = t * 1.18; front.push([z, y]); back.unshift([z - 0.08 - 0.05 * Math.sin(Math.PI * t), y]); }
     mesh(bl, sideProfile([...front, ...back], 3.5, 0.02), Y);
     box(bl, [3.5, 0.12, 0.1], [0, 0.05, 0.05], MAT.steelDark);
-    for (const sd of [-1, 1]) { const e = box(bl, [0.08, 0.5, 0.36], [sd * 1.73, 0.24, -0.02], MAT.steelDark); e.rotation.x = -0.1; }
+    for (const sd of [-1, 1]) { mesh(bl, sideProfile([[0.12, 0], [0.12, 0.3], [-0.05, 1.1], [-0.28, 1.15], [-0.32, 0]], 0.06, 0.01), Y, [sd * 1.76, 0, 0]); const e = box(bl, [0.09, 0.32, 0.3], [sd * 1.76, 0.16, 0.0], MAT.steelDark); e.rotation.x = -0.1; }
+    box(bl, [3.4, 0.1, 0.06], [0, 0.32, -0.21], MAT.steelDark, false);
     for (const x of [-1.25, -0.45, 0.45, 1.25]) box(bl, [0.08, 0.95, 0.2], [x, 0.58, -0.28], Y);
     box(bl, [3.2, 0.12, 0.16], [0, 1.02, -0.26], Y);
     freeze(bl);
     this.armA = [anchor(g, [-1.42, 0.42, -0.15]), anchor(g, [1.42, 0.42, -0.15])];
     this.armB = [anchor(bl, [-1.42, 0.35, -0.3]), anchor(bl, [1.42, 0.35, -0.3])];
     this.arms = [beam(g, 0.16, 0.24, Y), beam(g, 0.16, 0.24, Y)];
+    // diagonal tirgak (chapda) va qiyalik silindri (o'ngda)
+    this.braceB = [anchor(bl, [-1.05, 0.9, -0.3]), anchor(bl, [1.05, 0.9, -0.3])];
+    this.braces = [beam(g, 0.1, 0.1, MAT.steelDark), beam(g, 0.07, 0.07, MAT.chrome)];
+    for (const sd of [-1, 1]) cyl(g, 0.16, 0.16, 0.18, [sd * 1.42, 0.42, -0.15], MAT.steelDark, [0, 0, Math.PI / 2], 14);
     this.lifts = [new Hyd(g, anchor(g, [-0.72, 1.4, 1.75]), anchor(bl, [-0.72, 0.98, -0.32]), 0.09, 0.055, 0.62), new Hyd(g, anchor(g, [0.72, 1.4, 1.75]), anchor(bl, [0.72, 0.98, -0.32]), 0.09, 0.055, 0.62)];
     this.head = headLight(g, 2.2);
     this.applyBlade();
@@ -164,7 +194,10 @@ export class Bulldozer extends Vehicle {
     runWipers(ck.wipers, ck.wst, dt, 2.2);
   }
   updateVisual() {
-    for (let i = 0; i < 2; i++) { this.armA[i].getWorldPosition(tA); this.armB[i].getWorldPosition(tB); this.group.worldToLocal(tA); this.group.worldToLocal(tB); setBeam(this.arms[i], tA, tB); }
+    for (let i = 0; i < 2; i++) {
+      this.armA[i].getWorldPosition(tA); this.armB[i].getWorldPosition(tB); this.group.worldToLocal(tA); this.group.worldToLocal(tB); setBeam(this.arms[i], tA, tB);
+      const p = tA.lerp(tB, 0.72).clone(); this.braceB[i].getWorldPosition(tB); this.group.worldToLocal(tB); setBeam(this.braces[i], p, tB);
+    }
     for (const h of this.lifts) h.update();
     this.updateCockpit(this._dt || 1 / 60);
   }
