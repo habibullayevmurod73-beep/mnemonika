@@ -240,7 +240,7 @@ export class TimberTruck extends Vehicle {
     }
     this.trlRear = anchor(tr, [0, -0.6, -12.3]);
     this.slots = [];
-    for (let l = 0; l < 3; l++) for (let c = 0; c < 5; c++) this.slots.push({ x: -0.92 + c * 0.46, y: 0.53 + l * 0.46, z: -5.95, log: null });
+    for (let l = 0; l < 4; l++) for (let c = 0; c < 5; c++) this.slots.push({ x: -0.92 + c * 0.46, y: 0.53 + l * 0.46, z: -5.95, log: null });
   }
   setPose(x, z, yaw) { super.setPose(x, z, yaw); if (this.trl) this.placeTrailer(true); }
   place(dt, snap) { super.place(dt, snap); if (this.trl) this.placeTrailer(!!snap); }
@@ -267,10 +267,11 @@ export class TimberTruck extends Vehicle {
     this.extra.length = 0;
     for (const t of [0.2, 0.45, 0.7, 0.95, 1.15]) this.extra.push({ x: tA.x + (this.R.x - tA.x) * t, z: tA.z + (this.R.z - tA.z) * t, r: 1.35 });
   }
-  freeSlot() { return this.slots.find(s => !s.log); }
+  cap() { return TRAILER_SLOTS + 5 * ((G.state.up && G.state.up.trl) || 0); }
+  freeSlot() { const c = this.cap(); return this.slots.find((s, i) => i < c && !s.log); }
   update(dt, inp) {
     this.inp = inp; this._dt = dt;
-    const logsT = this.nLogs * LOG_T, cap = TRAILER_SLOTS * LOG_T;
+    const logsT = this.nLogs * LOG_T, cap = this.cap() * LOG_T;
     this.massT = 16 + logsT;
     this.lastR = driveWheeled(this, dt, inp, { power: 12.5 + 3 * G.state.up.motor, baseMass: 21, mass: 16 + logsT, wb: 4.9, tire: G.state.up.tire, mudLoad: 0.6 + 0.45 * logsT / cap, loadRatio: 0.35 + 0.65 * logsT / cap, canDrive: true });
     this.place(dt); smoke(this);

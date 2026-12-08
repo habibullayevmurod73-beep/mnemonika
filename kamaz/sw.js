@@ -1,6 +1,6 @@
 /* Yuk Tashuvchi 3D — offline ishlash uchun service worker.
    Yangi versiya chiqarganda VERSION ni o'zgartiring. */
-const VERSION = 'yuk3d-v2.5';
+const VERSION = 'yuk3d-v2.6';
 const THREE_URL = 'https://unpkg.com/three@0.170.0/';
 const APP = [
   './', './index.html', './manifest.webmanifest',

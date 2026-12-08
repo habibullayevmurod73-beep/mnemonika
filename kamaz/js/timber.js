@@ -86,7 +86,7 @@ export class Timber {
       if (Math.abs(lp.x) < 1.6 && lp.z < -1 && lp.z > -11 && lp.y > -0.6 && lp.y < 5 && this.toSlot(o)) { put++; continue; }
       scene.attach(o.mesh); o.state = 'fall'; o.vel.copy(this.loader.tipV || tA.set(0, 0, 0)).multiplyScalar(0.5); o.spin = (Math.random() - 0.5) * 0.4;
     }
-    if (put) this.toast(`✅ Lesovozga ortildi: ${tr.nLogs}/${tr.slots.length}`, '#7ee081');
+    if (put) this.toast(`✅ Lesovozga ortildi: ${tr.nLogs}/${tr.cap()}`, '#7ee081');
     else if (held.length) this.toast("Xoda qo'yib yuborildi", '#ddd');
   }
   toSlot(o) {
@@ -129,6 +129,16 @@ export class Timber {
         this.unloadT = 0.35; const ty = tr.trlYaw;
         const o = this.dropTop(tA.set(-Math.cos(ty) * 2.6, 1.6, Math.sin(ty) * 2.6), true);
         if (!o) { this.unloading = false; } else this.unloadN++;
+      }
+    }
+    // ostidagi xodalar olib ketilsa — ustidagilar havoda qolmay pastga tushadi
+    this.setT = (this.setT || 0) + dt;
+    if (this.setT > 0.2) {
+      this.setT = 0;
+      for (const o of this.logs) {
+        if (o.state !== 'ground') continue;
+        const p = o.mesh.position, h = this.support(p.x, p.z, o.mesh.rotation.y, o.r, o);
+        if (p.y > h + 0.06) { o.state = 'fall'; o.vel.set(0, 0, 0); o.spin = 0; }
       }
     }
     for (const o of this.logs) {

@@ -85,6 +85,10 @@
   body.touch .vbtn[data-v]{font-size:17px;padding:5px 9px}
   #joy{position:absolute;left:calc(26px + env(safe-area-inset-left));bottom:calc(44px + env(safe-area-inset-bottom));width:150px;height:150px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.04) 40%,rgba(255,255,255,.12));border:2px solid rgba(255,255,255,.22);box-shadow:0 8px 24px rgba(0,0,0,.4),inset 0 0 20px rgba(0,0,0,.35);pointer-events:auto;touch-action:none}
   #knob{position:absolute;left:50%;top:50%;width:66px;height:66px;margin:-33px 0 0 -33px;border-radius:50%;background:radial-gradient(circle at 40% 32%,#fff9,#ffffff30 60%,#0003);border:2px solid rgba(255,255,255,.7);box-shadow:0 6px 14px rgba(0,0,0,.45)}
+  .achs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .ach{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);opacity:.45;filter:grayscale(1)}
+  .ach.on{opacity:1;filter:none;border-color:rgba(255,200,90,.5);background:linear-gradient(160deg,rgba(255,190,80,.16),rgba(255,255,255,.04))}
+  .ach span{font-size:22px} .ach b{font-size:13px} .ach small{font-size:11px;opacity:.75}
   /* ---- Boshqaruv paneli: rokkerlar va dumaloq tugmalar ---- */
   #pad{position:fixed;right:calc(12px + env(safe-area-inset-right));bottom:144px;display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:5;user-select:none;-webkit-user-select:none;transform-origin:100% 100%}
   body:not(.touch) #pad{transform:scale(.86)}
@@ -118,13 +122,13 @@
 { "imports": {
   "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
   "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
-  "./js/core.js": "./js/core.js?v=25",
-  "./js/world.js": "./js/world.js?v=25",
-  "./js/fx.js": "./js/fx.js?v=25",
-  "./js/cockpit.js": "./js/cockpit.js?v=25",
-  "./js/vehicles.js": "./js/vehicles.js?v=25",
-  "./js/vehicles2.js": "./js/vehicles2.js?v=25",
-  "./js/timber.js": "./js/timber.js?v=25"
+  "./js/core.js": "./js/core.js?v=26",
+  "./js/world.js": "./js/world.js?v=26",
+  "./js/fx.js": "./js/fx.js?v=26",
+  "./js/cockpit.js": "./js/cockpit.js?v=26",
+  "./js/vehicles.js": "./js/vehicles.js?v=26",
+  "./js/vehicles2.js": "./js/vehicles2.js?v=26",
+  "./js/timber.js": "./js/timber.js?v=26"
 } }
 </script>
 </head>
@@ -212,6 +216,6 @@
   document.addEventListener('click', function (e) { if (e.target && e.target.id === 'startBtn') chk(6000); });
 })();
 </script>
-<script type="module" src="js/main.js?v=25"></script>
+<script type="module" src="js/main.js?v=26"></script>
 </body>
 </html>

@@ -27,7 +27,7 @@ export const Q = {
 export const canvas = $('c');
 export const renderer = new THREE.WebGLRenderer({ canvas, antialias: QUALITY !== 'low', powerPreference: 'high-performance' });
 renderer.setPixelRatio(Q.pr);
-renderer.setSize(innerWidth, innerHeight);
+renderer.setSize(innerWidth, innerHeight, false); // CSS o'lchamni o'zi boshqaradi (100%)
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = QUALITY === 'low' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
