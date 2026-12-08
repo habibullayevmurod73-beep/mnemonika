@@ -1,0 +1,393 @@
+/* Yangi texnika: Buldozer (qumni surib to'playdi), Lesovoz (tyagach + yog'och yarim tirkamasi), Yog'och krani (changakli manipulyator) */
+import { THREE, G, T, MAT, scene, clamp, lerp, box, rbox, cyl, mesh, sideProfile, makeWheel, Hyd } from './core.js';
+import { terrainH, baseH, surface, fieldAt } from './world.js';
+import { emit, puff, COL } from './fx.js';
+import { Vehicle, driveWheeled, makeBelt, opCab, opInterior, kamazCab, chassisDetail, strut, planBody, runWipers, anchor, lamp, fender } from './vehicles.js';
+import { IM, lever, wiper, screen, freeze } from './cockpit.js';
+
+const tA = new THREE.Vector3(), tB = new THREE.Vector3(), tC = new THREE.Vector3();
+const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), eA = new THREE.Euler();
+export const LOG_T = 1.2, TRAILER_SLOTS = 15;
+const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+/* ---------- Umumiy: zanjirli yurish qismi ---------- */
+function trackSet(g, { len, r, w, x, rollers = 5 }) {
+  const beltG = makeBelt(len, r, w), mats = [];
+  for (const sd of [-1, 1]) {
+    const m = MAT.track.clone(); m.map = T.track.clone(); m.normalMap = T.trackN.clone(); m.map.needsUpdate = m.normalMap.needsUpdate = true; mats.push(m);
+    mesh(g, beltG, m, [sd * x, 0, 0]).userData.keep = true;
+    box(g, [w * 0.62, r * 1.1, len], [sd * x, r, 0], MAT.chassis);
+    cyl(g, r * 0.8, r * 0.8, w * 0.86, [sd * x, r, len / 2], MAT.steelDark, [0, 0, Math.PI / 2], 18);
+    cyl(g, r * 0.86, r * 0.86, w * 0.7, [sd * x, r, -len / 2], MAT.steelDark, [0, 0, Math.PI / 2], 12);
+    for (let i = 0; i < 6; i++) cyl(g, 0.06, 0.06, w + 0.03, [sd * x + sd * 0.02, r + Math.cos(i) * r * 0.6, -len / 2 + Math.sin(i) * r * 0.6], MAT.chrome, [0, 0, Math.PI / 2], 6, false);
+    for (let i = 0; i < rollers; i++) cyl(g, r * 0.36, r * 0.36, w * 0.8, [sd * x, r * 0.4, -len / 2 + r + i * (len - 2 * r) / (rollers - 1)], MAT.steel, [0, 0, Math.PI / 2], 12, false);
+    for (const z of [-len * 0.22, len * 0.22]) cyl(g, 0.1, 0.1, w * 0.5, [sd * x, r * 1.75, z], MAT.steel, [0, 0, Math.PI / 2], 10, false);
+  }
+  return mats;
+}
+function driveTracked(v, dt, inp, P) {
+  const s = surface(v.x, v.z), thr = inp ? inp.y : 0, turn = inp ? inp.x : 0;
+  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+  const hf = terrainH(v.x + fx * v.halfL, v.z + fz * v.halfL), hb = terrainH(v.x - fx * v.halfL, v.z - fz * v.halfL);
+  const slope = (hf - hb) / (2 * v.halfL);
+  const target = thr * P.vmax * (1 - P.mudK * s.mud) * (1 - clamp(slope * Math.sign(thr), 0, 0.6)) * (1 - (v.drag || 0)) * (1 - 0.6 * v.sink);
+  v.spd = lerp(v.spd, target, 1 - Math.exp(-P.acc * dt));
+  const yr = -turn * P.turn * (1 - 0.4 * s.mud);
+  v.yaw += yr * dt;
+  v.vx = fx * v.spd; v.vz = fz * v.spd; v.x += v.vx * dt; v.z += v.vz * dt;
+  for (let i = 0; i < 2; i++) { const sd = i ? 1 : -1, m = v.beltMats[i], d = (v.spd + sd * -yr * P.x) * dt / 0.22; m.map.offset.x += d; m.normalMap.offset.x += d; }
+  const towed = (v.towSpd || 0) > 0.2; v.towSpd = 0;
+  if (s.mud > 0.05) v.sink = clamp(v.sink + dt * ((towed ? 0 : 1) * s.mud * P.sinkK - Math.abs(v.spd) * 0.05), 0, P.maxSink); else v.sink = Math.max(0, v.sink - dt * 0.6);
+  v.thr = Math.min(1, Math.abs(thr) + Math.abs(turn) * 0.6);
+  v.splash(v.spd, s); v.trackMarks();
+  return s;
+}
+function smoke(v, k = 1) {
+  if (v.thr > 0.2 && Math.random() < (0.3 + v.thr * 0.4) * k) {
+    v.exhaust.getWorldPosition(tA);
+    puff(tA.x, tA.y, tA.z, (Math.random() - 0.5) * 0.4, 1.4 + Math.random(), (Math.random() - 0.5) * 0.4, v.thr > 0.8 ? COL.smoke : [0.3, 0.3, 0.3], 1.6, -0.05);
+  }
+}
+/** Yuk mashinasi kabinasidagi asboblar (rul, strelkalar, pedallar, dvornik) */
+function truckCockpit(v, dt, lampBlue = false) {
+  const ck = v.ck, inp = v.inp || {}, vf = v.vf;
+  ck.wheel.rotation.z = Math.PI - v.steer * 4.2;
+  ck.speed.set(Math.abs(vf) * 3.6 / 100, dt);
+  ck.rpm.set(0.27 + v.thr * 0.45 + Math.min(0.25, Math.abs(vf) * 0.012), dt);
+  ck.fuel.set((v.fuel ?? 100) / 100, dt); ck.temp.set(0.5 + v.thr * 0.08, dt);
+  const brk = inp.brake || (inp.y < 0 && vf > 0.3) || (inp.y > 0 && vf < -0.3);
+  ck.gas.rotation.x = lerp(ck.gas.rotation.x, !brk && inp.y ? Math.abs(inp.y) * 0.4 : 0, 0.3);
+  ck.brake.rotation.x = lerp(ck.brake.rotation.x, brk ? 0.45 : 0, 0.3);
+  ck.gear.rotation.x = lerp(ck.gear.rotation.x, vf < -0.2 || (inp.y < 0 && vf < 0.3) ? 0.3 : Math.abs(vf) > 0.2 ? -0.28 : 0, 0.15);
+  ck.lamps[0].color.setHex(brk ? 0xff3b30 : 0x3a0e0c);
+  ck.lamps[1].color.setHex(v.sink > 0.4 ? 0xffb300 : 0x3a2a05);
+  ck.lamps[2].color.setHex(v.head && v.head.intensity > 0 ? 0x34c759 : 0x0c2a12);
+  ck.lamps[3].color.setHex(lampBlue ? 0x2f80ff : 0x0a1a3a);
+  runWipers(ck.wipers, ck.wst, dt);
+}
+function headLight(g, z) {
+  const h = new THREE.SpotLight(0xfff0d0, 0, 70, 0.55, 0.6, 1.2); h.position.set(0, 1.5, z); h.target.position.set(0, 0.2, z + 18); g.add(h, h.target); return h;
+}
+/** Bo'g'imli to'sin (ikki nuqta orasida, har kadrda yangilanadi) */
+function beam(parent, w, h, mat) { const m = box(parent, [w, h, 1], [0, 0, 0], mat); m.userData.keep = true; return m; }
+function setBeam(m, a, b) { m.position.copy(a).add(b).multiplyScalar(0.5); m.scale.z = a.distanceTo(b); m.lookAt(b); }
+
+/* ======================= BULDOZER ======================= */
+export class Bulldozer extends Vehicle {
+  constructor() {
+    super({ name: 'Buldozer', icon: '🚧', halfL: 2.2, halfW: 1.35, camH: 2.6, camD: 14,
+      circles: [{ z: -1.3, r: 1.5 }, { z: 0.5, r: 1.5 }, { z: 2.6, r: 1.6 }],
+      markPts: [{ x: 1.05, z: 0, w: 0.56 }, { x: -1.05, z: 0, w: 0.56 }] });
+    this.spd = 0; this.bladeH = 0.35; this.massT = 20; this.pull = 75; this.moved = 0; this.pushed = 0; this.drag = 0;
+    const g = this.group, Y = MAT.yellow;
+    this.blob(3.4, 6.4);
+    this.beltMats = trackSet(g, { len: 2.9, r: 0.42, w: 0.56, x: 1.05, rollers: 6 });
+    box(g, [1.45, 0.5, 3.3], [0, 0.62, 0], MAT.chassis);
+    for (const sd of [-1, 1]) rbox(g, [0.7, 0.06, 3.5], [sd * 1.05, 0.95, 0], Y, 0.02);
+    // dvigatel kapoti, panjara, quvurlar
+    mesh(g, sideProfile([[0.05, 0.9], [2.05, 0.9], [2.05, 1.4], [1.9, 1.52], [0.05, 1.6]], 1.38, 0.05), Y);
+    box(g, [1.12, 0.42, 0.04], [0, 1.16, 2.08], MAT.black, false);
+    for (let i = 0; i < 5; i++) box(g, [1.06, 0.025, 0.05], [0, 0.99 + i * 0.085, 2.1], MAT.steelDark, false);
+    for (const sd of [-1, 1]) for (let i = 0; i < 5; i++) box(g, [0.02, 0.3, 0.08], [sd * 0.7, 1.22, 0.5 + i * 0.25], MAT.black, false);
+    cyl(g, 0.07, 0.07, 1.1, [-0.36, 2.12, 1.45], MAT.steelDark, [0, 0, 0], 10); cyl(g, 0.08, 0.075, 0.06, [-0.36, 2.69, 1.45], MAT.black, [0.3, 0, 0], 10, false);
+    this.exhaust = anchor(g, [-0.36, 2.72, 1.45]);
+    cyl(g, 0.09, 0.09, 0.3, [0.4, 1.72, 1.35], MAT.black); cyl(g, 0.15, 0.15, 0.18, [0.4, 1.92, 1.35], MAT.black, [0, 0, 0], 14);
+    // kabina (orqada, markazda)
+    opCab(g, { x0: -0.7, x1: 0.7, y0: 0.95, y1: 2.78, z0: -1.55, z1: 0.05, sill: 1.5, body: Y });
+    const ck = this.ck = opInterior(g, 0, 0.975, -0.9);
+    ck.wipers = [{ arm: wiper(g, [-0.56, 1.56, 0.07], 0.75, 0), rest: -0.05, dir: 1, sweep: -1.2 }]; ck.wst = { ph: 0 };
+    cyl(g, 0.06, 0.08, 0.14, [0.45, 2.88, -0.9], MAT.amber, [0, 0, 0], 12, false);
+    for (const sx of [-0.4, 0.4]) lamp(g, MAT.lamp, [0.18, 0.12, 0.05], [sx, 2.72, 0.1]);
+    // orqa: bak, riper (yer yumshatgich), chiroqlar
+    rbox(g, [1.7, 0.6, 0.5], [0, 1.2, -1.85], Y, 0.05);
+    box(g, [1.7, 0.18, 0.22], [0, 0.95, -2.3], MAT.steelDark);
+    const sh = box(g, [0.14, 1.1, 0.26], [0, 0.55, -2.45], MAT.steelDark); sh.rotation.x = 0.25;
+    box(g, [0.12, 0.08, 0.3], [0, 0.02, -2.3], MAT.steel, false);
+    for (const sx of [-0.65, 0.65]) lamp(g, MAT.redLamp, [0.14, 0.1, 0.02], [sx, 1.4, -2.11]);
+    for (const sd of [-1, 1]) box(g, [0.3, 0.04, 0.4], [sd * 0.82, 0.98, -0.6], MAT.steel, false);
+    this.rearHitch = anchor(g, [0, 0.9, -2.55]);
+    freeze(g);
+    // pichoq (otval)
+    const bl = this.blade = new THREE.Group(); bl.position.set(0, 0, 2.62); g.add(bl);
+    const front = [], back = [];
+    for (let i = 0; i <= 10; i++) { const t = i / 10, z = 0.06 - 0.27 * Math.sin(Math.PI * t) + 0.08 * t, y = t * 1.18; front.push([z, y]); back.unshift([z - 0.08 - 0.05 * Math.sin(Math.PI * t), y]); }
+    mesh(bl, sideProfile([...front, ...back], 3.5, 0.02), Y);
+    box(bl, [3.5, 0.12, 0.1], [0, 0.05, 0.05], MAT.steelDark);
+    for (const sd of [-1, 1]) { const e = box(bl, [0.08, 0.5, 0.36], [sd * 1.73, 0.24, -0.02], MAT.steelDark); e.rotation.x = -0.1; }
+    for (const x of [-1.25, -0.45, 0.45, 1.25]) box(bl, [0.08, 0.95, 0.2], [x, 0.58, -0.28], Y);
+    box(bl, [3.2, 0.12, 0.16], [0, 1.02, -0.26], Y);
+    freeze(bl);
+    this.armA = [anchor(g, [-1.42, 0.42, -0.15]), anchor(g, [1.42, 0.42, -0.15])];
+    this.armB = [anchor(bl, [-1.42, 0.35, -0.3]), anchor(bl, [1.42, 0.35, -0.3])];
+    this.arms = [beam(g, 0.16, 0.24, Y), beam(g, 0.16, 0.24, Y)];
+    this.lifts = [new Hyd(g, anchor(g, [-0.72, 1.4, 1.75]), anchor(bl, [-0.72, 0.98, -0.32]), 0.09, 0.055, 0.62), new Hyd(g, anchor(g, [0.72, 1.4, 1.75]), anchor(bl, [0.72, 0.98, -0.32]), 0.09, 0.055, 0.62)];
+    this.head = headLight(g, 2.2);
+    this.applyBlade();
+  }
+  applyBlade() { this.blade.position.y = this.bladeH; this.blade.rotation.x = 0.04 - this.bladeH * 0.05; }
+  cabView() { return { frame: this.group, pos: [0, 2.28, -0.95], pitch: -0.17 }; }
+  update(dt, inp) {
+    this.inp = inp; this._dt = dt;
+    if (inp) this.bladeH = clamp(this.bladeH + (inp.blade || 0) * 0.65 * dt, -0.22, 1.05);
+    this.arm = inp && inp.blade ? 1 : 0;
+    driveTracked(this, dt, inp, { vmax: 3.3, mudK: 0.2, acc: 2.4, turn: 0.72, x: 1.05, sinkK: 0.03, maxSink: 0.3 });
+    this.applyBlade(); this.place(dt);
+    this.pushSand(dt); smoke(this, this.drag > 0.05 ? 2 : 1);
+  }
+  /** Pichoq qumni kesib oldinga suradi: oldida tepa (val) hosil bo'ladi */
+  pushSand(dt) {
+    this.drag = lerp(this.drag, 0, 0.2); this.moved = 0;
+    if (this.bladeH > 0.7 || this.spd < 0.12) return;
+    this.group.updateMatrixWorld(true);
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw); let moved = 0;
+    for (let i = 0; i < 9; i++) {
+      this.blade.localToWorld(tA.set(-1.6 + i * 0.4, 0.03, 0.25));
+      const fld = fieldAt(tA.x, tA.z); if (!fld) continue;
+      const top = terrainH(tA.x, tA.z), cutY = Math.max(tA.y, baseH(tA.x, tA.z));
+      if (top <= cutY + 0.015) continue;
+      // otval oldidagi va ostidagi ortiqcha qum (0.4 m kenglikdagi bo'lak) to'liq kesiladi
+      const got = fld.remove(tA.x, tA.z, Math.min(top - cutY, 1.2) * 0.4 * (0.5 + this.spd * dt * 2), 0.3);
+      if (got <= 0) continue;
+      const ax = tA.x + fx * 1.15, az = tA.z + fz * 1.15, tf = fieldAt(ax, az);
+      if (tf) tf.add(ax, az, got, 0.45); else fld.add(tA.x - fx * 0.3, tA.z - fz * 0.3, got, 0.5);
+      moved += got;
+      if (this.onPush) this.onPush(tA.x, tA.z, ax, az, got);
+      if (Math.random() < 0.15) emit(ax, tA.y + 0.9, az, (Math.random() - 0.5) * 1.5 + fx, 0.8 + Math.random(), (Math.random() - 0.5) * 1.5 + fz, COL.sand, 1, 1);
+    }
+    this.moved = moved; this.pushed += moved;
+    this.drag = clamp(this.drag + moved / Math.max(dt, 1e-3) * 0.02, 0, 0.55);
+  }
+  updateCockpit(dt) {
+    const ck = this.ck, i = this.inp || {}, k = 1 - Math.exp(-12 * dt), A = 0.38;
+    ck.jl.rotation.x = lerp(ck.jl.rotation.x, -(i.y || 0) * A, k); ck.jl.rotation.z = lerp(ck.jl.rotation.z, -(i.x || 0) * A, k);
+    ck.jr.rotation.x = lerp(ck.jr.rotation.x, -(i.blade || 0) * A, k);
+    runWipers(ck.wipers, ck.wst, dt, 2.2);
+  }
+  updateVisual() {
+    for (let i = 0; i < 2; i++) { this.armA[i].getWorldPosition(tA); this.armB[i].getWorldPosition(tB); this.group.worldToLocal(tA); this.group.worldToLocal(tB); setBeam(this.arms[i], tA, tB); }
+    for (const h of this.lifts) h.update();
+    this.updateCockpit(this._dt || 1 / 60);
+  }
+}
+
+/* ======================= LESOVOZ (yog'och tashuvchi fura) ======================= */
+export class TimberTruck extends Vehicle {
+  constructor() {
+    super({ name: 'Lesovoz', icon: '🚚', halfL: 3.4, halfW: 1.15, camH: 3.4, camD: 24,
+      circles: [{ z: 3, r: 1.35 }, { z: 0.9, r: 1.35 }, { z: -1.4, r: 1.35 }],
+      markPts: [{ x: 1.03, z: 2.85, w: 0.4 }, { x: -1.03, z: 2.85, w: 0.4 }, { x: 0.93, z: -1.6, w: 0.65 }, { x: -0.93, z: -1.6, w: 0.65 }] });
+    this.fuel = 100; this.massT = 16; this.pull = 24; this.nLogs = 0; this.TL = 10.0;
+    this.R = new THREE.Vector3(); this.extra = []; this.lastR = { vf: 0, yawRate: 0, s: { mud: 0, rain: 0 } };
+    const g = this.group;
+    this.blob(3.4, 8);
+    for (const sx of [-0.46, 0.46]) box(g, [0.14, 0.3, 7.0], [sx, 0.98, 0.45], MAT.chassis);
+    this.ck = kamazCab(g, 0, MAT.blue).ck;
+    chassisDetail(g, [2.85], [-0.9, -2.25]);
+    for (const sd of [-1, 1]) {
+      box(g, [0.75, 0.05, 2.7], [sd * 0.98, 1.22, -1.57], MAT.steelDark);
+      box(g, [0.6, 0.5, 0.03], [sd * 0.98, 0.62, -3.0], MAT.black);
+      box(g, [0.56, 0.5, 0.03], [sd * 1.0, 0.65, 1.95], MAT.black);
+      rbox(g, [0.36, 0.16, 0.08], [sd * 0.95, 1.1, -3.05], MAT.black, 0.03, false);
+      lamp(g, MAT.redLamp, [0.14, 0.1, 0.02], [sd * 1.02, 1.1, -3.1]); lamp(g, MAT.amber, [0.1, 0.1, 0.02], [sd * 0.86, 1.1, -3.1]);
+    }
+    // egar (fifth wheel)
+    cyl(g, 0.62, 0.62, 0.1, [0, 1.3, -1.55], MAT.steelDark, [0, 0, 0], 24);
+    for (const sd of [-1, 1]) { const r = box(g, [0.2, 0.06, 0.9], [sd * 0.38, 1.24, -2.25], MAT.steelDark); r.rotation.x = -0.25; }
+    // kabina ortidagi himoya panjarasi
+    for (const sx of [-1.0, 1.0]) box(g, [0.12, 2.2, 0.12], [sx, 2.4, 1.6], MAT.steelDark);
+    for (let i = 0; i < 6; i++) box(g, [2.0, 0.06, 0.06], [0, 1.5 + i * 0.4, 1.6], MAT.steelDark, false);
+    for (let i = 0; i < 5; i++) box(g, [0.05, 2.1, 0.05], [-0.8 + i * 0.4, 2.45, 1.6], MAT.steelDark, false);
+    // baklar, glushitel
+    cyl(g, 0.34, 0.34, 1.25, [1.02, 0.98, 0.65], MAT.alu, [Math.PI / 2, 0, 0], 20);
+    for (const z of [0.25, 1.05]) cyl(g, 0.355, 0.355, 0.05, [1.02, 0.98, z], MAT.black, [Math.PI / 2, 0, 0], 20, false);
+    rbox(g, [0.5, 0.48, 0.85], [-1.0, 0.98, 0.7], MAT.black, 0.04);
+    cyl(g, 0.085, 0.085, 2.6, [-1.12, 2.6, 1.42], MAT.chrome, [0, 0, 0], 12);
+    this.exhaust = anchor(g, [-1.12, 3.95, 1.42]);
+    this.hitch = anchor(g, [0, 1.36, -1.55]);
+    freeze(g);
+    for (const sd of [-1, 1]) {
+      this.addWheel(makeWheel(0.56, 0.42, { side: sd }), sd * 1.03, 0.56, 2.85, true);
+      this.addWheel(makeWheel(0.56, 0.66, { side: sd, dual: true }), sd * 0.93, 0.56, -0.9);
+      this.addWheel(makeWheel(0.56, 0.66, { side: sd, dual: true }), sd * 0.93, 0.56, -2.25);
+    }
+    this.head = headLight(g, 4.2);
+    // --- yarim tirkama (sahnada alohida; kelib chiqishi — shkvoren nuqtasi)
+    const tr = this.trl = new THREE.Group(); scene.add(tr);
+    for (const sx of [-0.48, 0.48]) box(tr, [0.2, 0.42, 12.2], [sx, -0.12, -6.1], MAT.chassis);
+    box(tr, [2.4, 0.22, 1.3], [0, -0.02, -0.5], MAT.chassis);
+    for (let z = -2.5; z > -12; z -= 1.5) box(tr, [1.0, 0.12, 0.12], [0, -0.1, z], MAT.chassis, false);
+    for (const z of [-1.3, -4.3, -7.4, -10.5]) {
+      box(tr, [2.55, 0.22, 0.26], [0, 0.18, z], MAT.steelDark);
+      for (const sd of [-1, 1]) {
+        const st = box(tr, [0.12, 2.35, 0.14], [sd * 1.22, 1.42, z], MAT.steelDark); st.rotation.z = -sd * 0.04;
+        box(tr, [0.14, 0.12, 0.16], [sd * 1.27, 2.62, z], MAT.yellow, false);
+      }
+    }
+    for (const sd of [-1, 1]) {
+      box(tr, [0.12, 0.95, 0.12], [sd * 0.62, -0.62, -1.7], MAT.steelDark); box(tr, [0.3, 0.06, 0.3], [sd * 0.62, -1.08, -1.7], MAT.steelDark, false);
+      box(tr, [0.62, 0.05, 4.1], [sd * 1.0, -0.26, -10.0], MAT.steelDark);
+      for (const z of [-3, -6, -9]) lamp(tr, MAT.amber, [0.03, 0.06, 0.1], [sd * 1.27, -0.2, z]);
+      lamp(tr, MAT.redLamp, [0.16, 0.1, 0.02], [sd * 0.95, -0.42, -12.25]); lamp(tr, MAT.amber, [0.1, 0.1, 0.02], [sd * 0.75, -0.42, -12.25]);
+      box(tr, [0.55, 0.5, 0.03], [sd * 1.0, -0.6, -12.1], MAT.black);
+    }
+    box(tr, [2.3, 0.15, 0.15], [0, -0.62, -12.2], MAT.steelDark);
+    box(tr, [0.5, 0.12, 0.02], [0, -0.42, -12.26], MAT.white, false);
+    freeze(tr);
+    this.twheels = [];
+    for (const z of [-8.7, -10.0, -11.3]) {
+      cyl(tr, 0.08, 0.08, 1.8, [0, -0.86, z], MAT.chassis, [0, 0, Math.PI / 2], 8, false);
+      for (const sd of [-1, 1]) { const w = makeWheel(0.5, 0.42, { side: sd }); w.outer.position.set(sd * 1.0, -0.86, z); tr.add(w.outer); this.twheels.push(w); }
+    }
+    this.trlRear = anchor(tr, [0, -0.6, -12.3]);
+    this.slots = [];
+    for (let l = 0; l < 3; l++) for (let c = 0; c < 5; c++) this.slots.push({ x: -0.92 + c * 0.46, y: 0.53 + l * 0.46, z: -5.95, log: null });
+  }
+  setPose(x, z, yaw) { super.setPose(x, z, yaw); if (this.trl) this.placeTrailer(true); }
+  place(dt, snap) { super.place(dt, snap); if (this.trl) this.placeTrailer(!!snap); }
+  placeTrailer(snap) {
+    this.group.updateMatrixWorld(true); this.hitch.getWorldPosition(tA);
+    const L = this.TL;
+    if (snap) this.R.set(tA.x - Math.sin(this.yaw) * L, 0, tA.z - Math.cos(this.yaw) * L);
+    const ox = this.R.x, oz = this.R.z;
+    let dx = tA.x - this.R.x, dz = tA.z - this.R.z;
+    let ty = Math.atan2(dx, dz), rel = wrapA(ty - this.yaw);
+    if (Math.abs(rel) > 1.35) { rel = Math.sign(rel) * 1.35; ty = this.yaw + rel; }
+    this.R.set(tA.x - Math.sin(ty) * L, 0, tA.z - Math.cos(ty) * L);
+    this.trlYaw = ty;
+    const lx = Math.cos(ty), lz = -Math.sin(ty);
+    const sinkY = this.sink * 0.55;
+    const ay = terrainH(this.R.x, this.R.z) + 0.5 - sinkY;
+    const hl = terrainH(this.R.x + lx, this.R.z + lz), hr = terrainH(this.R.x - lx, this.R.z - lz);
+    const p = Math.atan2(tA.y - 0.86 - ay, L), roll = clamp(Math.atan2(hl - hr, 2), -0.4, 0.4);
+    const tr = this.trl; tr.position.copy(tA);
+    this.trlRoll = lerp(this.trlRoll || 0, roll, snap ? 1 : 0.2);
+    tr.rotation.set(-p, ty, this.trlRoll, 'YXZ');
+    const moved = Math.hypot(this.R.x - ox, this.R.z - oz) * Math.sign(Math.sin(ty) * (this.R.x - ox) + Math.cos(ty) * (this.R.z - oz) || 1);
+    if (!snap) for (const w of this.twheels) w.spin.rotation.x += moved / w.r;
+    this.extra.length = 0;
+    for (const t of [0.2, 0.45, 0.7, 0.95, 1.15]) this.extra.push({ x: tA.x + (this.R.x - tA.x) * t, z: tA.z + (this.R.z - tA.z) * t, r: 1.35 });
+  }
+  freeSlot() { return this.slots.find(s => !s.log); }
+  update(dt, inp) {
+    this.inp = inp; this._dt = dt;
+    const logsT = this.nLogs * LOG_T, cap = TRAILER_SLOTS * LOG_T;
+    this.massT = 16 + logsT;
+    this.lastR = driveWheeled(this, dt, inp, { power: 12.5 + 3 * G.state.up.motor, baseMass: 21, mass: 16 + logsT, wb: 4.9, tire: G.state.up.tire, mudLoad: 0.6 + 0.45 * logsT / cap, loadRatio: 0.35 + 0.65 * logsT / cap, canDrive: true });
+    this.place(dt); smoke(this);
+  }
+  cabView() { return { frame: this.group, pos: [0.55, 2.82, 2.42], pitch: -0.1 }; }
+  updateVisual() { truckCockpit(this, this._dt || 1 / 60, this.nLogs > 0); }
+}
+
+/* ======================= YOG'OCH KRANI (changakli manipulyator) ======================= */
+export class LogLoader extends Vehicle {
+  constructor() {
+    super({ name: "Yog'och krani", icon: '🦾', halfL: 2.0, halfW: 1.4, camH: 3.6, camD: 17,
+      circles: [{ z: -1.1, r: 1.6 }, { z: 1.1, r: 1.6 }], markPts: [{ x: 1.15, z: 0, w: 0.52 }, { x: -1.15, z: 0, w: 0.52 }] });
+    this.spd = 0; this.boomA = 0.55; this.stickA = 1.75; this.rot = 0; this.grip = 0; this.closed = false; this.massT = 18; this.pull = 28; this.held = 0;
+    const g = this.group, Gm = MAT.green;
+    this.blob(3.4, 4.8);
+    this.beltMats = trackSet(g, { len: 3.0, r: 0.4, w: 0.52, x: 1.15 });
+    box(g, [1.8, 0.45, 2.2], [0, 0.66, 0], MAT.chassis);
+    cyl(g, 0.95, 0.95, 0.22, [0, 0.98, 0], MAT.steelDark, [0, 0, 0], 28);
+    freeze(g);
+    const t = this.turret = new THREE.Group(); t.position.y = 1.1; g.add(t);
+    const R = 1.25, ZC = -0.8, arc = (n, r = R) => { const p = []; for (let i = 0; i <= n; i++) { const a = i / n * Math.PI; p.push([Math.cos(a) * r, ZC - Math.sin(a) * r]); } return p; };
+    mesh(t, planBody([[1.25, 1.2], ...arc(16), [-1.25, 1.2]], 0.32, 0.04), Gm);
+    mesh(t, planBody([...arc(16), [-R, ZC + 0.02], [R, ZC + 0.02]], 0.85, 0.06), Gm, [0, 0.32, 0]);
+    mesh(t, planBody([...arc(16, R + 0.005), [-R, ZC + 0.02], [R, ZC + 0.02]], 0.08, 0), MAT.chassis, [0, 0.36, 0]);
+    mesh(t, sideProfile([[ZC, 0.32], [-0.1, 0.32], [-0.1, 0.92], [-0.25, 1.05], [ZC, 1.08]], 2.45, 0.04), Gm);
+    for (let i = 0; i < 5; i++) box(t, [1.0, 0.02, 0.05], [-0.55, 1.08, -0.7 + i * 0.1], MAT.black, false);
+    cyl(t, 0.07, 0.07, 0.6, [-0.7, 1.35, -0.6], MAT.steelDark, [0, 0, 0], 10);
+    this.exhaust = anchor(t, [-0.7, 1.68, -0.6]);
+    lamp(t, MAT.redLamp, [0.12, 0.08, 0.02], [0.7, 0.9, ZC - 1.2]); lamp(t, MAT.redLamp, [0.12, 0.08, 0.02], [-0.7, 0.9, ZC - 1.2]);
+    // ko'tarilgan kabina (o'rmon kranlarida yaxshi ko'rinish uchun)
+    box(t, [0.9, 0.9, 1.25], [0.72, 0.76, 0.55], MAT.chassis);
+    for (let i = 0; i < 4; i++) box(t, [0.3, 0.03, 0.2], [1.25, 0.35 + i * 0.25, 0.1], MAT.steel, false);
+    opCab(t, { x0: 0.25, x1: 1.2, y0: 1.21, y1: 2.95, z0: -0.1, z1: 1.25, sill: 1.5, body: Gm, roofGlass: true });
+    const ck = this.ck = opInterior(t, 0.725, 1.235, 0.32);
+    ck.scr = screen(t, 0.18, 0.13, [1.08, 1.95, 1.12], [0, -2.55, 0], (c, w, h, k) => {
+      c.fillStyle = '#0c141c'; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#4caf50'; c.fillRect(0, 0, w, 26); c.fillStyle = '#111'; c.font = 'bold 17px Arial'; c.fillText('MANIPULYATOR', 8, 19);
+      c.fillStyle = '#e8f1f8'; c.font = 'bold 19px Arial';
+      c.fillText('Changak: ' + (k.closed ? 'YOPIQ' : 'OCHIQ'), 8, 56);
+      c.fillText('Xodalar: ' + k.held + ' ta', 8, 84);
+      c.fillText('Yuk: ' + (k.held * LOG_T).toFixed(1) + ' t', 8, 112);
+      c.fillStyle = '#2a3a46'; c.fillRect(8, 128, w - 16, 16); c.fillStyle = k.held ? '#ffb300' : '#34c759'; c.fillRect(8, 128, (w - 16) * k.held / 3, 16);
+      c.fillStyle = '#8fb3c9'; c.font = '14px Arial'; c.fillText('Aylanish: ' + Math.round(((k.rot * 57.3) % 360 + 360) % 360) + '°', 8, 170);
+    });
+    ck.wipers = [{ arm: wiper(t, [0.33, 1.56, 1.27], 1.0, 0), rest: -0.05, dir: 1, sweep: -1.1 }]; ck.wst = { ph: 0 };
+    cyl(t, 0.06, 0.08, 0.14, [0.95, 3.05, 0.0], MAT.amber, [0, 0, 0], 12, false);
+    for (const x of [0.45, 1.0]) lamp(t, MAT.lamp, [0.16, 0.1, 0.05], [x, 2.9, 1.3]);
+    // ustun va strela
+    rbox(t, [0.55, 1.15, 0.7], [-0.25, 0.85, 0.75], Gm, 0.05);
+    freeze(t);
+    const boom = this.boom = new THREE.Group(); boom.position.set(-0.25, 1.42, 0.8); t.add(boom);
+    mesh(boom, sideProfile([[-0.3, -0.24], [-0.3, 0.24], [2.4, 0.44], [5.45, 0.17], [5.45, -0.2], [2.4, 0.08]], 0.42, 0.04), Gm);
+    cyl(boom, 0.11, 0.11, 0.6, [0, 0, 0], MAT.steelDark, [0, 0, Math.PI / 2], 12);
+    for (const sd of [-0.12, 0.12]) { strut(boom, sd, [0.2, 0.32], [2.4, 0.5], 0.04, 0.04, MAT.black, false); strut(boom, sd, [2.4, 0.5], [5.2, 0.24], 0.04, 0.04, MAT.black, false); }
+    lamp(boom, MAT.lamp, [0.05, 0.1, 0.14], [0.22, 0.45, 2.2]);
+    freeze(boom);
+    const stick = this.stick = new THREE.Group(); stick.position.set(0, 0, 5.3); boom.add(stick);
+    mesh(stick, sideProfile([[-0.55, 0.3], [4.65, 0.13], [4.65, -0.16], [-0.42, -0.3]], 0.34, 0.03), Gm);
+    cyl(stick, 0.09, 0.09, 0.5, [0, 0, 0], MAT.steelDark, [0, 0, Math.PI / 2], 12);
+    freeze(stick);
+    // rotator va changak (doim tik osilib turadi)
+    const hang = this.hang = new THREE.Group(); hang.position.set(0, -0.05, 4.6); stick.add(hang);
+    cyl(hang, 0.05, 0.05, 0.4, [0, -0.2, 0], MAT.steelDark, [0, 0, 0], 8);
+    cyl(hang, 0.15, 0.15, 0.24, [0, -0.48, 0], MAT.steelDark, [0, 0, 0], 16);
+    rbox(hang, [0.52, 0.24, 0.42], [0, -0.7, 0], Gm, 0.04);
+    this.jaws = [];
+    for (const sd of [-1, 1]) {
+      const jaw = new THREE.Group(); jaw.position.set(sd * 0.13, -0.74, 0); hang.add(jaw);
+      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(sd * 0.42, -0.3, 0), new THREE.Vector3(sd * 0.42, -0.78, 0), new THREE.Vector3(sd * 0.06, -1.06, 0)]);
+      const tg = new THREE.TubeGeometry(curve, 12, 0.05, 6);
+      for (const z of [-0.26, 0.26]) mesh(jaw, tg, MAT.steelDark, [0, 0, z]);
+      box(jaw, [0.08, 0.08, 0.6], [sd * 0.38, -0.3, 0], MAT.steelDark);
+      this.jaws.push({ jaw, sd });
+    }
+    this.gp = anchor(hang, [0, -1.0, 0]);
+    this.hyds = [
+      new Hyd(t, anchor(t, [-0.25, 0.45, 1.3]), anchor(boom, [0, -0.28, 1.7]), 0.12, 0.075, 0.6),
+      new Hyd(boom, anchor(boom, [0, 0.45, 2.3]), anchor(stick, [0, 0.35, -0.48]), 0.1, 0.065, 0.6)
+    ];
+    this.applyArm();
+  }
+  applyArm() {
+    this.turret.rotation.y = this.swing; this.boom.rotation.x = -this.boomA; this.stick.rotation.x = this.stickA;
+    this.group.updateMatrixWorld(true);
+    this.stick.getWorldQuaternion(qA); qB.setFromEuler(eA.set(0, this.yaw + this.swing + this.rot, 0, 'YXZ'));
+    this.hang.quaternion.copy(qA.invert().multiply(qB)); this.hang.updateMatrixWorld(true);
+  }
+  cabView() { return { frame: this.turret, pos: [0.725, 2.37, 0.24], pitch: -0.12 }; }
+  toggleGrip() { this.closed = !this.closed; return this.closed; }
+  update(dt, inp) {
+    this.inp = inp; this._dt = dt;
+    driveTracked(this, dt, inp, { vmax: 2.6, mudK: 0.3, acc: 2.5, turn: 0.7, x: 1.15, sinkK: 0.05, maxSink: 0.4 });
+    this.place(dt);
+    this.arm = 0;
+    this.grip = lerp(this.grip, this.closed ? 1 : 0, 1 - Math.exp(-6 * dt));
+    if (inp) {
+      const old = [this.swing, this.boomA, this.stickA];
+      this.swing += (inp.swing || 0) * 0.75 * dt;
+      this.boomA = clamp(this.boomA + (inp.boom || 0) * 0.45 * dt, -0.35, 1.2);
+      this.stickA = clamp(this.stickA + (inp.stick || 0) * 0.65 * dt, 0.35, 2.85);
+      this.rot += (inp.rot || 0) * 1.3 * dt;
+      this.applyArm(); this.gp.getWorldPosition(tA);
+      if (tA.y < terrainH(tA.x, tA.z) + 0.15 - this.held * 0.0) { [this.swing, this.boomA, this.stickA] = old; this.applyArm(); }
+      this.arm = (inp.swing || inp.boom || inp.stick || inp.rot) ? 1 : 0;
+    } else this.applyArm();
+    smoke(this, this.arm ? 1.5 : 1);
+  }
+  updateCockpit(dt) {
+    const ck = this.ck, i = this.inp || {}, k = 1 - Math.exp(-12 * dt), A = 0.38;
+    ck.jl.rotation.z = lerp(ck.jl.rotation.z, -(i.swing || 0) * A, k); ck.jl.rotation.x = lerp(ck.jl.rotation.x, (i.stick || 0) * A, k);
+    ck.jr.rotation.x = lerp(ck.jr.rotation.x, -(i.boom || 0) * A, k); ck.jr.rotation.z = lerp(ck.jr.rotation.z, (i.rot || 0) * A, k);
+    ck.scr.update(dt, this); runWipers(ck.wipers, ck.wst, dt, 2.2);
+  }
+  updateVisual() {
+    for (const j of this.jaws) j.jaw.rotation.z = j.sd * (0.85 * (1 - this.grip) - 0.06);
+    for (const h of this.hyds) h.update();
+    this.updateCockpit(this._dt || 1 / 60);
+  }
+}

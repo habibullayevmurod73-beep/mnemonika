@@ -8,18 +8,18 @@ export const STONE_T = 2.5, SAND_DENS = 1.6;
 const tA = new THREE.Vector3(), tB = new THREE.Vector3();
 const plasticDS = MAT.plastic.clone(); plasticDS.side = THREE.DoubleSide;
 
-function fender(parent, r, w, p) { return mesh(parent, new THREE.CylinderGeometry(r, r, w, 20, 1, true, 0, Math.PI), plasticDS, p, [0, 0, Math.PI / 2]); }
-function anchor(parent, p) { const o = new THREE.Object3D(); o.position.set(p[0], p[1], p[2]); parent.add(o); return o; }
-function lamp(parent, mat, s, p) { return box(parent, s, p, mat, false); }
+export function fender(parent, r, w, p) { return mesh(parent, new THREE.CylinderGeometry(r, r, w, 20, 1, true, 0, Math.PI), plasticDS, p, [0, 0, Math.PI / 2]); }
+export function anchor(parent, p) { const o = new THREE.Object3D(); o.position.set(p[0], p[1], p[2]); parent.add(o); return o; }
+export function lamp(parent, mat, s, p) { return box(parent, s, p, mat, false); }
 /** Teshikli (deraza o'rinli) yupqa yon panel: outline va holes (z,y) nuqtalarda */
-function holedPanel(outline, holes, width, bevel = 0.015) {
+export function holedPanel(outline, holes, width, bevel = 0.015) {
   const sh = new THREE.Shape(); sh.moveTo(...outline[0]); for (let i = 1; i < outline.length; i++) sh.lineTo(...outline[i]);
   for (const h of holes) { const p = new THREE.Path(); p.moveTo(...h[0]); for (let i = 1; i < h.length; i++) p.lineTo(...h[i]); sh.holes.push(p); }
   const g = new THREE.ExtrudeGeometry(sh, { depth: Math.max(0.005, width - bevel * 2), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1 });
   g.translate(0, 0, -(width - bevel * 2) / 2); g.rotateY(-Math.PI / 2); g.computeVertexNormals(); return g;
 }
 /** Teleskopik strela seksiyasi: tepasi tekis, pasti yumaloq (ko'p qirrali) kesim, z bo'ylab */
-function boomSec(w, h, L, c) {
+export function boomSec(w, h, L, c) {
   const sh = new THREE.Shape(), r = w / 2, tH = h / 2, ch = w * 0.08;
   sh.moveTo(-r + ch, tH); sh.lineTo(r - ch, tH); sh.lineTo(r, tH - ch); sh.lineTo(r, -tH + r * 0.9);
   for (let i = 1; i <= 6; i++) { const a = -i / 6 * Math.PI; sh.lineTo(Math.cos(a) * r * (i === 6 ? 1 : 1), -tH + r * 0.9 + Math.sin(a) * r * 0.9); }
@@ -30,19 +30,19 @@ function boomSec(w, h, L, c) {
   return g;
 }
 /** Rejadagi (x,z) shakldan vertikal qalinlik beruvchi geometriya: y 0..h */
-function planBody(pts, h, bevel = 0.04) {
+export function planBody(pts, h, bevel = 0.04) {
   const sh = new THREE.Shape(); sh.moveTo(pts[0][0], -pts[0][1]); for (let i = 1; i < pts.length; i++) sh.lineTo(pts[i][0], -pts[i][1]); sh.closePath();
   const g = new THREE.ExtrudeGeometry(sh, { depth: Math.max(0.005, h - bevel * 2), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 4 });
   g.rotateX(-Math.PI / 2); g.translate(0, bevel, 0); g.computeVertexNormals(); return g;
 }
 /** Ikki nuqta orasidagi to'sin (z,y tekisligida) */
-function strut(parent, x, a, b, w, t, mat, cast = true) {
+export function strut(parent, x, a, b, w, t, mat, cast = true) {
   const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const m = box(parent, [w, L, t], [x, (a[1] + b[1]) / 2, (a[0] + b[0]) / 2], mat, cast); m.rotation.x = Math.atan2(b[0] - a[0], b[1] - a[1]); return m;
 }
 const rainNow = () => G.rainI || 0;
 /** Ramkali operator kabinasi (ekskavator / kran): ichi ko'rinadigan shisha devorlar */
-function opCab(t, o) {
+export function opCab(t, o) {
   const { x0, x1, y0, y1, z0, z1, sill, body, frame = MAT.plastic, door = 1, roofGlass = false } = o;
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, W = x1 - x0, D = z1 - z0, H = y1 - y0, P = 0.055;
   box(t, [W, 0.05, D], [cx, y0 + 0.025, cz], IM.floor, false);
@@ -69,7 +69,7 @@ function opCab(t, o) {
   return { cx, cz };
 }
 /** Operator o'rindig'i, joystiklar konsoli */
-function opInterior(t, cx, fy, sz) {
+export function opInterior(t, cx, fy, sz) {
   const ck = {};
   box(t, [0.4, 0.26, 0.4], [cx, fy + 0.15, sz], IM.floor, false);
   rbox(t, [0.5, 0.13, 0.48], [cx, fy + 0.34, sz], IM.seat, 0.05, false);
@@ -84,7 +84,7 @@ function opInterior(t, cx, fy, sz) {
   return ck;
 }
 /** Dvornik harakati */
-function runWipers(list, st, dt, speed = 2.6) {
+export function runWipers(list, st, dt, speed = 2.6) {
   const on = rainNow() > 0.12;
   if (on || st.ph % (Math.PI * 2) > 0.05) st.ph += dt * speed * (on ? 1 : 1.4);
   if (!on && st.ph % (Math.PI * 2) < 0.08) st.ph = 0;
@@ -185,6 +185,8 @@ export function driveWheeled(v, dt, inp, P) {
     const power = P.power * P.baseMass / P.mass;
     if (thr > 0) acc = thr * (vf < -0.3 ? 12 : power); else acc = thr * (vf > 0.3 ? 12 : power * 0.5);
   }
+  // chuqur botgan: g'ildiraklar joyida aylanadi, loy sachraydi
+  if (v.sink > 0.88 && s.mud > 0.3 && !s.road) { acc *= 0.3; if (thr && Math.random() < 0.6) for (const sd of [-1, 1]) emit(v.x - fx * v.halfL * 0.6 + lx * sd * v.halfW, v.y + 0.1, v.z - fz * v.halfL * 0.6 + lz * sd * v.halfW, -fx * thr * 3 + (Math.random() - 0.5), 2 + Math.random() * 2.5, -fz * thr * 3 + (Math.random() - 0.5), COL.mud, 1.2, 1); }
   const hf = terrainH(v.x + fx * v.halfL, v.z + fz * v.halfL), hb = terrainH(v.x - fx * v.halfL, v.z - fz * v.halfL);
   acc -= 9.8 * Math.sin(Math.atan2(hf - hb, 2 * v.halfL));
   acc -= (0.02 + 0.02 * s.mud) * vf * Math.abs(vf);
@@ -200,13 +202,14 @@ export function driveWheeled(v, dt, inp, P) {
   v.yaw += yawRate * dt;
   v.vx = fx * vf + lx * vl; v.vz = fz * vf + lz * vl;
   v.x += v.vx * dt; v.z += v.vz * dt;
-  if (s.mud > 0.05) v.sink = clamp(v.sink + dt * (s.mud * (0.08 + 0.26 * P.loadRatio) - Math.abs(vf) * 0.045), 0, 1);
+  const towed = (v.towSpd || 0) > 0.2; v.towSpd = 0;
+  if (s.mud > 0.05) v.sink = clamp(v.sink + dt * ((towed ? 0 : 1) * s.mud * (0.08 + 0.26 * P.loadRatio) * (s.road ? 0.5 : 1.8) - Math.abs(vf) * 0.045), 0, 1); // yo'ldan tashqari botqoq ikki baravar yopishqoq
   else v.sink = Math.max(0, v.sink - dt * 0.6);
   v.spinWheels(vf * dt); v.splash(vf, s); v.trackMarks();
   return { vf, s, yawRate };
 }
 
-function kamazInterior(g) {
+export function kamazInterior(g) {
     // pol, devorlar, ship
     box(g, [2.2, 0.04, 2.2], [0, 1.5, 2.85], IM.floor, false);
     box(g, [2.2, 0.03, 1.92], [0, 3.18, 2.72], IM.liner, false);
@@ -255,7 +258,7 @@ function kamazInterior(g) {
     return ck;
 }
 /** KamAZ-65115 kabinasi: tashqi qobiq + salon. dz — bo'ylama siljish */
-function kamazCab(parent, dz, O) {
+export function kamazCab(parent, dz, O) {
   const g = new THREE.Group(); g.position.z = dz; parent.add(g);
   const cabOut = [[1.72, 1.22], [4.02, 1.22], [4.1, 1.55], [4.08, 2.3], [3.86, 3.12], [3.6, 3.3], [1.72, 3.3]];
   const winF = [[2.9, 2.42], [3.97, 2.42], [3.78, 3.06], [2.9, 3.06]], winR = [[2.06, 2.55], [2.46, 2.55], [2.46, 3.04], [2.06, 3.04]];
@@ -308,7 +311,7 @@ function kamazCab(parent, dz, O) {
   return { g, ck };
 }
 /** Shassi tafsilotlari: ressorlar, ko'priklar, kardan val */
-function chassisDetail(g, front, rear) {
+export function chassisDetail(g, front, rear) {
   for (const z of front) {
     cyl(g, 0.09, 0.09, 1.7, [0, 0.56, z], MAT.chassis, [0, 0, Math.PI / 2], 10, false);
     for (const sx of [-0.5, 0.5]) for (let i = 0; i < 5; i++) box(g, [0.09, 0.035, 1.3 - i * 0.2], [sx, 0.72 + i * 0.038, z], MAT.chassis, false);
@@ -442,7 +445,7 @@ export class Kamaz extends Vehicle {
 }
 
 /* ======================= EKSKAVATOR ======================= */
-function makeBelt(len, r, w, th = 0.1, linkLen = 0.22) {
+export function makeBelt(len, r, w, th = 0.1, linkLen = 0.22) {
   const sh = new THREE.Shape(), cz = len / 2;
   sh.absarc(cz, r, r, -Math.PI / 2, Math.PI / 2, false); sh.absarc(-cz, r, r, Math.PI / 2, Math.PI * 1.5, false); sh.closePath();
   const hole = new THREE.Path(), ri = r - th;

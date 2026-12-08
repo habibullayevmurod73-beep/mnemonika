@@ -1,5 +1,5 @@
 /* Dunyo: relyef, qum maydonlari, osmon, bulutlar, suv, o'simliklar, binolar */
-import { THREE, G, Q, T, MAT, scene, renderer, clamp, lerp, smooth, rnd, mulberry, box, rbox, cyl, mesh } from './core.js';
+import { THREE, G, Q, T, MAT, scene, renderer, clamp, lerp, smooth, rnd, mulberry, box, rbox, cyl, mesh, logMesh } from './core.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -9,6 +9,11 @@ export const PILE = { x: -250, z: -30, r: 12, h: 6.2 };
 export const DEPOT = { x: 245, z: 0, r: 20 };
 export function roadZ(x) { return 22 * Math.sin(x * 0.011 + 0.5) + 8 * Math.sin(x * 0.029); }
 DEPOT.z = roadZ(DEPOT.x);
+/** O'rmon kesish maydoni (botqoq ichida) va lesopilka */
+export const LOG = { x: 128, z: 0, r: 17 }; LOG.z = roadZ(LOG.x) + 44;
+export const SAW = { x: 212, z: 0, r: 21 }; SAW.z = roadZ(SAW.x) - 36;
+SAW.unload = { x: SAW.x - 2, z: SAW.z + 9, r: 9 };
+function segDist(px, pz, ax, az, bx, bz) { const vx = bx - ax, vz = bz - az, t = clamp(((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz), 0, 1); return Math.hypot(px - ax - vx * t, pz - az - vz * t); }
 export function swampMask(x) { return smooth(70, 95, x) * (1 - smooth(160, 185, x)); }
 export function rainMask(x) { return smooth(-160, -130, x) * (1 - smooth(35, 65, x)); }
 function bumpMask(x) { return smooth(-115, -105, x) * (1 - smooth(-35, -25, x)); }
@@ -22,7 +27,10 @@ export function padMasks(x, z) {
   const q = (1 - smooth(-190, -168, x)) * (1 - smooth(70, 90, Math.abs(z)));
   const dx = x - DEPOT.x, dz = z - DEPOT.z;
   const dp = (1 - smooth(26, 40, Math.abs(dx))) * (1 - smooth(45, 60, Math.abs(dz)));
-  return { q, dp };
+  const lg = 1 - smooth(LOG.r - 3, LOG.r + 4, Math.hypot(x - LOG.x, z - LOG.z));
+  const tr = 1 - smooth(4.5, 8, segDist(x, z, LOG.x, roadZ(LOG.x), LOG.x, LOG.z - LOG.r + 2));
+  const sm = 1 - smooth(SAW.r - 3, SAW.r + 8, Math.hypot(x - SAW.x, z - SAW.z));
+  return { q, dp, lg, tr, sm };
 }
 export function baseH(x, z) {
   const d = Math.abs(z - roadZ(x));
@@ -36,8 +44,12 @@ export function baseH(x, z) {
   const onRoad = 1 - smooth(ROAD_HW - 1, ROAD_HW + 2, d);
   h += bumpMask(x) * onRoad * 0.3 * Math.sin(x * 0.85) * (0.6 + 0.4 * Math.sin(z * 1.3 + x * 0.2));
   h += onRoad * 0.06 * Math.sin(x * 2.1 + z * 1.7) * Math.sin(x * 0.7);           // mayda notekislik
-  const { q, dp } = padMasks(x, z);
-  h = lerp(h, 0, Math.max(q, dp));
+  const { q, dp, lg, tr, sm } = padMasks(x, z);
+  const isl = 1 - smooth(30, 42, Math.hypot(x - LOG.x, z - LOG.z));       // o'rmonli orolcha
+  h = lerp(h, Math.max(h, -1.25 + 0.5 * Math.sin(x * 0.31) * Math.cos(z * 0.27)), isl);
+  h = lerp(h, 0, Math.max(q, dp, sm));
+  h = lerp(h, -2.0 + 0.08 * Math.sin(x * 1.7) * Math.sin(z * 1.3), tr * (1 - lg));
+  h = lerp(h, -1.45 + 0.05 * Math.sin(x * 0.9 + z * 1.1), lg);
   h += smooth(110, 148, Math.abs(z)) * 22 + smooth(272, 300, Math.abs(x)) * 22;
   return h;
 }
@@ -125,10 +137,13 @@ export function fieldAt(x, z) { for (const f of fields) if (f.inside(x, z)) retu
 export function terrainH(x, z) { return baseH(x, z) + quarryF.sample(x, z) + depotF.sample(x, z); }
 export function surface(x, z) {
   const d = Math.abs(z - roadZ(x)), sw = swampMask(x), r = rainMask(x) * G.weather;
-  return { mud: Math.max(sw, r * (d > ROAD_HW ? 0.35 : 0.12)), rain: r, road: d < ROAD_HW, sand: quarryF.sample(x, z) + depotF.sample(x, z) > 0.05, pad: padMasks(x, z) };
+  const pad = padMasks(x, z);
+  return { mud: Math.max(sw * (1 - 0.97 * pad.lg) * (1 - 0.45 * pad.tr), r * (d > ROAD_HW ? 0.35 : 0.12)), rain: r, road: d < ROAD_HW, sand: quarryF.sample(x, z) + depotF.sample(x, z) > 0.05, pad };
 }
 export const inDepot = (x, z) => (x - DEPOT.x) ** 2 + (z - DEPOT.z) ** 2 < DEPOT.r * DEPOT.r;
 export const inQuarry = (x, z) => x < -168 && Math.abs(z) < 75;
+export const inLog = (x, z) => Math.hypot(x - LOG.x, z - LOG.z) < LOG.r;
+export const inSawUnload = (x, z) => Math.hypot(x - SAW.unload.x, z - SAW.unload.z) < SAW.unload.r;
 
 /* ---------------- Osmon, quyosh, bulutlar, atrof-muhit yoritilishi ---------------- */
 export const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(52), THREE.MathUtils.degToRad(140));
@@ -209,14 +224,14 @@ export function buildTerrain() {
   const A = new Float32Array(n * 4), B = new Float32Array(n * 4), cols = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     const x = pos.getX(i), z = pos.getZ(i), h = baseH(x, z); pos.setY(i, h); uv.setXY(i, x / 5, z / 5);
-    const d = Math.abs(z - roadZ(x)), sw = swampMask(x), { q, dp } = padMasks(x, z);
+    const d = Math.abs(z - roadZ(x)), sw = swampMask(x), { q, dp, lg, tr, sm } = padMasks(x, z);
     const slope = Math.hypot(baseH(x + 1, z) - baseH(x - 1, z), baseH(x, z + 1) - baseH(x, z - 1)) / 2;
     const road = (1 - smooth(ROAD_HW - 1.5, ROAD_HW + 1, d)) * (1 - Math.max(q, dp));
     const shoulder = smooth(ROAD_HW + 4, ROAD_HW, d) * 0.35 * (1 - Math.max(q, dp));
     const edge = clamp(smooth(115, 140, Math.abs(z)) + smooth(275, 295, Math.abs(x)) + smooth(0.55, 0.9, slope), 0, 1);
     const mud = sw * (h < -1.6 ? 1 : 0.55 + 0.45 * road) + rainMask(x) * road * 0.25;
     const sandNear = smooth(PILE.r + 5, PILE.r - 1, Math.hypot(x - PILE.x, z - PILE.z)) * q;
-    A[i * 4] = Math.max(road, shoulder) * (1 - sw * 0.7); A[i * 4 + 1] = mud; A[i * 4 + 2] = edge; A[i * 4 + 3] = q * (1 - sandNear);
+    A[i * 4] = Math.max(road, shoulder, tr * 0.8, sm * 0.55) * (1 - sw * 0.7); A[i * 4 + 1] = Math.max(mud * (1 - lg * 0.5), tr); A[i * 4 + 2] = edge * (1 - Math.max(lg, sm)); A[i * 4 + 3] = Math.max(q * (1 - sandNear), lg * 0.75, sm * 0.5);
     B[i * 4] = dp; B[i * 4 + 1] = sandNear; B[i * 4 + 2] = Math.max(rainMask(x), sw * 0.8); B[i * 4 + 3] = 0;
     const v = 0.92 + 0.16 * Math.sin(x * 0.11 + Math.sin(z * 0.07) * 2) * Math.cos(z * 0.13);
     cols[i * 3] = v; cols[i * 3 + 1] = v; cols[i * 3 + 2] = v;
@@ -275,7 +290,7 @@ function aoColor(geo, y0, y1, dark = 0.45) {
 }
 function okSpot(x, z, minRoad = ROAD_HW + 6) {
   const d = Math.abs(z - roadZ(x)); if (d < minRoad) return false;
-  const { q, dp } = padMasks(x, z); if (q > 0.05 || dp > 0.05) return false;
+  const { q, dp, lg, tr, sm } = padMasks(x, z); if (q > 0.05 || dp > 0.05 || lg > 0.05 || tr > 0.05 || sm > 0.05) return false;
   if (Math.hypot(x - PILE.x, z - PILE.z) < PILE.r + 6) return false;
   return true;
 }
@@ -300,13 +315,14 @@ export function buildVegetation() {
   for (const m of [trunks, pines, leafs, deads]) { m.castShadow = true; m.receiveShadow = true; }
   let nt = 0, np = 0, nl = 0, nd = 0;
   for (let t = 0; t < N * 25 && nt < N; t++) {
-    const near = rnd() < 0.55;
-    const x = -290 + rnd() * 580, z = near ? roadZ(x) + (rnd() < 0.5 ? -1 : 1) * (ROAD_HW + 8 + rnd() * 50) : -140 + rnd() * 280;
+    const near = rnd() < 0.55, fr = t % 9 === 0, fa = rnd() * 6.28, fd = LOG.r + 3 + rnd() * 20;
+    const x = fr ? LOG.x + Math.cos(fa) * fd : -290 + rnd() * 580, z = fr ? LOG.z + Math.sin(fa) * fd : near ? roadZ(x) + (rnd() < 0.5 ? -1 : 1) * (ROAD_HW + 8 + rnd() * 50) : -140 + rnd() * 280;
     if (!okSpot(x, z, ROAD_HW + 7)) continue;
     const h = baseH(x, z); if (h < -1.9) continue;
     const s = 0.75 + rnd() * 0.75;
     p.set(x, h - 0.15, z); qt.setFromEuler(e.set((rnd() - 0.5) * 0.08, rnd() * 6.28, (rnd() - 0.5) * 0.08)); sc.set(s, s * (0.85 + rnd() * 0.3), s); mtx.compose(p, qt, sc);
-    if (swampMask(x) > 0.5) { if (nd < 80 && rnd() < 0.5) { deads.setMatrixAt(nd++, mtx); treeCols.push({ x, z, r: 0.35 * s }); } continue; }
+    const nearLog = Math.hypot(x - LOG.x, z - LOG.z) < 40;
+    if (swampMask(x) > 0.5 && !nearLog) { if (nd < 80 && rnd() < 0.5) { deads.setMatrixAt(nd++, mtx); treeCols.push({ x, z, r: 0.35 * s }); } continue; }
     trunks.setMatrixAt(nt++, mtx);
     if (rnd() < 0.55) { pines.setMatrixAt(np, mtx); pines.setColorAt(np++, col.setHSL(0.3 + rnd() * 0.05, 0.35, 0.55 + rnd() * 0.25)); }
     else { leafs.setMatrixAt(nl, mtx); leafs.setColorAt(nl++, col.setHSL(0.2 + rnd() * 0.08, 0.5, 0.55 + rnd() * 0.3)); }
@@ -377,6 +393,70 @@ function makeSign(text, x, side, bg = '#ffcc00', fg = '#111') {
   cyl(g, 0.06, 0.06, 3.2, [-1.6, 1.6, -0.08], MAT.steel); cyl(g, 0.06, 0.06, 3.2, [1.6, 1.6, -0.08], MAT.steel);
   g.position.set(x, baseH(x, z), z); g.rotation.y = -Math.PI / 2 + 0.25 * side; scene.add(g);
 }
+/** O'rmon kesish maydoni va lesopilka inshootlari */
+function buildTimberSites() {
+  // --- Kesish maydoni: vagon-uycha, to'nkalar, shox-shabba, bochkalar
+  const van = new THREE.Group(), vanMat = new THREE.MeshStandardMaterial({ color: 0x3f6f9a, roughness: 0.55, metalness: 0.35, map: T.grime });
+  rbox(van, [2.5, 2.6, 6], [0, 1.7, 0], vanMat, 0.06); box(van, [2.7, 0.12, 6.2], [0, 3.05, 0], MAT.steelDark);
+  for (const z of [-1.6, 1.4]) box(van, [0.05, 0.8, 1.1], [1.27, 2.0, z], MAT.glass, false);
+  box(van, [0.05, 1.9, 0.9], [1.27, 1.35, 0], MAT.steelDark, false);
+  for (const z of [-2.2, 2.2]) for (const sx of [-0.9, 0.9]) cyl(van, 0.09, 0.09, 0.5, [sx, 0.25, z], MAT.steelDark);
+  addStatic(van, LOG.x + 12, LOG.z + 9, 3); van.rotation.y = -0.9;
+  const stumpG = new THREE.CylinderGeometry(0.28, 0.36, 0.5, 9);
+  for (let i = 0; i < 22; i++) {
+    const a = i * 2.39, d = LOG.r - 2 + (i % 4) * 2.5, x = LOG.x + Math.cos(a) * d, z = LOG.z + Math.sin(a) * d;
+    if (Math.hypot(x - LOG.x, z - (LOG.z - LOG.r)) < 7) continue;
+    const st = new THREE.Mesh(stumpG, [MAT.bark, MAT.logEnd, MAT.logEnd]); st.castShadow = st.receiveShadow = true;
+    st.position.set(x, baseH(x, z) + 0.2, z); st.rotation.y = a; scene.add(st); treeCols.push({ x, z, r: 0.35 });
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = 0.6 + i * 1.05, d = LOG.r + 1, x = LOG.x + Math.cos(a) * d, z = LOG.z + Math.sin(a) * d;
+    if (Math.abs(a % 6.28 - 4.71) < 0.6) continue;
+    const g = new THREE.Group();
+    for (let k = 0; k < 9; k++) { const b = cyl(g, 0.03, 0.07, 2.4 + (k % 3) * 0.6, [(k % 3 - 1) * 0.4, 0.25 + (k % 2) * 0.2, (k % 4 - 1.5) * 0.3], MAT.bark, [Math.PI / 2 + (k % 3 - 1) * 0.3, k * 0.7, 0.2], 5); b.castShadow = true; }
+    addStatic(g, x, z); g.rotation.y = a;
+  }
+  for (let i = 0; i < 3; i++) cyl(scene, 0.3, 0.3, 0.9, [LOG.x + 9 + i * 0.65, baseH(LOG.x + 9, LOG.z + 4) + 0.45, LOG.z + 4], i === 1 ? MAT.blue : MAT.red, [0, 0, 0], 14);
+  // Maydon ichidagi bezak xodalar (bir joyda yotgan)
+  for (let i = 0; i < 4; i++) { const lm = logMesh(0.24, 6, i % 2); const x = LOG.x - 11, z = LOG.z - 6 + i * 0.5; lm.position.set(x + (i % 2) * 0.2, baseH(x, z) + 0.24, z); lm.rotation.y = Math.PI / 2; scene.add(lm); }
+  buildingCols.push({ x: LOG.x - 11, z: LOG.z - 5, r: 1.3 }, { x: LOG.x - 11, z: LOG.z - 5, r: 1.3 });
+
+  // --- Lesopilka: tsex (ochiq shiypon), arra, taxta va xodalar taxlami, qipiq uyumi
+  const shed = new THREE.Group();
+  const roofMat = MAT.roof.clone(); roofMat.map = T.corrugated.clone(); roofMat.map.repeat.set(6, 2); roofMat.map.needsUpdate = true;
+  for (const x of [-8, -2.7, 2.7, 8]) for (const z of [-4.5, 4.5]) box(shed, [0.3, 6, 0.3], [x, 3, z], MAT.steelDark);
+  const r1 = box(shed, [17, 0.2, 5.4], [0, 6.6, -2.3], roofMat); r1.rotation.x = 0.28;
+  const r2 = box(shed, [17, 0.2, 5.4], [0, 6.6, 2.3], roofMat); r2.rotation.x = -0.28;
+  const wMat = MAT.wall.clone(); wMat.map = T.corrugated.clone(); wMat.map.repeat.set(5, 1); wMat.map.needsUpdate = true;
+  box(shed, [16.6, 5.8, 0.15], [0, 2.9, -4.55], wMat);
+  box(shed, [12, 0.9, 1.4], [0, 0.45, 0], MAT.steelDark);                                  // arra stanogi
+  cyl(shed, 0.75, 0.75, 0.04, [1.5, 1.1, 0], MAT.steel, [Math.PI / 2, 0, 0], 32);           // disk arra
+  rbox(shed, [1.4, 1.3, 1.6], [3.4, 1.3, 0], MAT.yellow, 0.06);
+  for (let i = 0; i < 2; i++) { const lm = logMesh(0.3, 6.5); lm.position.set(-3.2, 1.2 + i * 0.6, 0); lm.rotation.y = Math.PI / 2; shed.add(lm); }
+  box(shed, [6, 0.6, 0.06], [0, 5.3, 4.6], new THREE.MeshStandardMaterial({ map: signTex('LESOPILKA', '#5d4037', '#ffffff') }));
+  addStatic(shed, SAW.x + 8, SAW.z - 12);
+  for (let i = -3; i <= 3; i++) buildingCols.push({ x: SAW.x + 8 + i * 2.6, z: SAW.z - 12, r: 3.4 });
+  // taxta taxlamlari
+  const plankMat = new THREE.MeshStandardMaterial({ color: 0xd8b27a, roughness: 0.8, map: T.bark });
+  for (let s2 = 0; s2 < 2; s2++) {
+    const st = new THREE.Group();
+    for (let l = 0; l < 7; l++) for (let k = 0; k < 6; k++) box(st, [0.42, 0.08, 5], [k * 0.45 - 1.1, 0.12 + l * 0.12, 0], l % 2 ? plankMat : plankMat, l === 6);
+    for (const z of [-2, 0, 2]) box(st, [2.8, 0.1, 0.1], [0, 0.05, z], MAT.wood, false);
+    addStatic(st, SAW.x + 20, SAW.z + 2 + s2 * 6.5, 2.6);
+  }
+  // qipiq (opilka) uyumi
+  const saw = new THREE.Mesh(new THREE.ConeGeometry(4.5, 3, 24, 2), new THREE.MeshStandardMaterial({ color: 0xc9a46a, roughness: 1, map: T.sand }));
+  saw.castShadow = saw.receiveShadow = true; addStatic(saw, SAW.x + 22, SAW.z - 14, 4); saw.position.y += 1.4;
+  // tushirish maydoni halqasi
+  const U = SAW.unload;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(U.r - 0.6, U.r, 64), new THREE.MeshBasicMaterial({ color: 0x8d6e63, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(U.x, baseH(U.x, U.z) + 0.04, U.z); scene.add(ring);
+  // chiroq ustunlari
+  for (const [ox, oz] of [[-18, -10], [18, 12]]) {
+    const l = new THREE.Group(); cyl(l, 0.12, 0.18, 10, [0, 5, 0], MAT.steel); box(l, [1.4, 0.3, 0.6], [0, 10, 0.3], MAT.steelDark); box(l, [1.2, 0.06, 0.5], [0, 9.84, 0.3], MAT.lamp, false);
+    addStatic(l, SAW.x + ox, SAW.z + oz, 0.3); l.rotation.y = Math.atan2(-ox, -oz);
+  }
+}
 function addStatic(obj, x, z, r) { obj.position.set(x, baseH(x, z), z); scene.add(obj); if (r) buildingCols.push({ x, z, r }); return obj; }
 export function buildProps() {
   makeSign('KARYER', -178, 1, '#ffffff');
@@ -384,6 +464,9 @@ export function buildProps() {
   makeSign("⚠ CHUQUR YO'L", -118, 1);
   makeSign('⚠ BOTQOQLIK', 72, -1);
   makeSign('OMBOR →', 205, 1, '#2e7d32', '#ffffff');
+  makeSign("O'RMON XO'JALIGI ↑", LOG.x - 12, 1, '#1b5e20', '#ffffff');
+  makeSign('↓ LESOPILKA', SAW.x - 18, -1, '#6d4c41', '#ffffff');
+  buildTimberSites();
 
   // Yo'l ustunchalari
   const postG = new THREE.CylinderGeometry(0.07, 0.08, 1.1, 8); postG.translate(0, 0.55, 0);

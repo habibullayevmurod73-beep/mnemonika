@@ -202,6 +202,15 @@ const S = Q.tex;
     const t = toTex(cv, true, false); t.wrapT = THREE.RepeatWrapping; T.tireMark = t; }
 }
 
+/* Yog'och kesimi (yillik halqalar) */
+{
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d');
+  const g = c.createRadialGradient(64, 64, 4, 64, 64, 64); g.addColorStop(0, '#d9b47a'); g.addColorStop(0.85, '#c79a5c'); g.addColorStop(0.93, '#7a5232'); g.addColorStop(1, '#4a3020');
+  c.fillStyle = g; c.fillRect(0, 0, 128, 128);
+  c.strokeStyle = 'rgba(120,80,40,.35)'; for (let r = 5; r < 54; r += 3 + Math.random() * 3) { c.lineWidth = 0.8 + Math.random(); c.beginPath(); c.ellipse(64 + Math.random() * 2, 64, r, r * 0.97, 0, 0, 7); c.stroke(); }
+  c.strokeStyle = 'rgba(80,50,25,.5)'; c.lineWidth = 1.2; for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28; c.beginPath(); c.moveTo(64, 64); c.lineTo(64 + Math.cos(a) * 50, 64 + Math.sin(a) * 50); c.stroke(); }
+  T.woodEnd = new THREE.CanvasTexture(cv); T.woodEnd.colorSpace = THREE.SRGBColorSpace;
+}
 /* ---------------- Materiallar ---------------- */
 const P = (o) => new THREE.MeshPhysicalMaterial(o);
 const Sd = (o) => new THREE.MeshStandardMaterial(o);
@@ -237,6 +246,9 @@ export const MAT = {
   wall: Sd({ color: 0xffffff, map: T.corrugated, roughness: 0.55, metalness: 0.5 }),
   roof: Sd({ color: 0x7d3226, roughness: 0.6, metalness: 0.4, map: T.corrugated }),
   black: Sd({ color: 0x0d0d0d, roughness: 0.6 }),
+  logEnd: Sd({ color: 0xffffff, map: T.woodEnd, roughness: 0.85 }),
+  green: P({ color: 0x2f6a3c, roughness: 0.38, metalness: 0.2, clearcoat: 0.7, clearcoatRoughness: 0.22, map: T.grime }),
+  blue: P({ color: 0x1f5fa8, roughness: 0.38, metalness: 0.2, clearcoat: 0.7, clearcoatRoughness: 0.22, map: T.grime }),
   shadowBlob: new THREE.MeshBasicMaterial({ map: T.soft, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })
 };
 
@@ -311,3 +323,19 @@ export class Hyd {
   }
 }
 export const V3 = () => new THREE.Vector3();
+/** Yog'och xodasi: o'qi z bo'ylab, uchlarida halqali kesim */
+const logGeoCache = new Map();
+export function logGeo(r, L) {
+  const k = r.toFixed(2) + '_' + L.toFixed(1);
+  if (!logGeoCache.has(k)) {
+    const g = new THREE.CylinderGeometry(r * 0.92, r, L, 12, 3); g.rotateX(Math.PI / 2);
+    const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i); if (Math.abs(z) < L / 2 - 0.01) { const w = 1 + 0.03 * Math.sin(z * 2.3 + p.getX(i) * 9); p.setX(i, p.getX(i) * w); p.setY(i, p.getY(i) * w); } }
+    const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2, uv.getY(i) * L / 2);
+    g.computeVertexNormals(); logGeoCache.set(k, g);
+  }
+  return logGeoCache.get(k);
+}
+export function logMesh(r, L, tint = 0) {
+  const bark = MAT.bark.clone(); bark.color.setHSL(0.08, 0.25 + tint * 0.1, 0.62 + tint * 0.12);
+  const m = new THREE.Mesh(logGeo(r, L), [bark, MAT.logEnd, MAT.logEnd]); m.castShadow = true; m.receiveShadow = true; return m;
+}

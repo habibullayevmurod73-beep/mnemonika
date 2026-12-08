@@ -81,11 +81,32 @@
   body.touch #top{top:auto;bottom:calc(6px + env(safe-area-inset-bottom));font-size:12px;gap:10px;padding:5px 12px}
   body.touch .vbtn{padding:6px 9px;font-size:12px}
   body.touch .vbtn small{display:none}
-  #joy{position:absolute;left:calc(26px + env(safe-area-inset-left));bottom:calc(44px + env(safe-area-inset-bottom));width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.22);pointer-events:auto;touch-action:none}
-  #knob{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:rgba(255,255,255,.35);border:2px solid rgba(255,255,255,.6)}
-  #tbtns{position:absolute;right:calc(12px + env(safe-area-inset-right));bottom:calc(44px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,76px);gap:7px;pointer-events:auto}
-  .tb{height:50px;border-radius:14px;border:2px solid rgba(255,255,255,.25);background:rgba(18,24,30,.6);color:#fff;font-weight:700;font-size:12.5px;touch-action:none}
-  .tb.act{background:rgba(226,95,28,.8)}
+  body.touch .vbtn[data-v] span{display:none}
+  body.touch .vbtn[data-v]{font-size:17px;padding:5px 9px}
+  #joy{position:absolute;left:calc(26px + env(safe-area-inset-left));bottom:calc(44px + env(safe-area-inset-bottom));width:150px;height:150px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.04) 40%,rgba(255,255,255,.12));border:2px solid rgba(255,255,255,.22);box-shadow:0 8px 24px rgba(0,0,0,.4),inset 0 0 20px rgba(0,0,0,.35);pointer-events:auto;touch-action:none}
+  #knob{position:absolute;left:50%;top:50%;width:66px;height:66px;margin:-33px 0 0 -33px;border-radius:50%;background:radial-gradient(circle at 40% 32%,#fff9,#ffffff30 60%,#0003);border:2px solid rgba(255,255,255,.7);box-shadow:0 6px 14px rgba(0,0,0,.45)}
+  /* ---- Boshqaruv paneli: rokkerlar va dumaloq tugmalar ---- */
+  #pad{position:fixed;right:calc(12px + env(safe-area-inset-right));bottom:144px;display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:5;user-select:none;-webkit-user-select:none;transform-origin:100% 100%}
+  body:not(.touch) #pad{transform:scale(.86)}
+  body.touch #pad{bottom:calc(46px + env(safe-area-inset-bottom))}
+  #pad .rocks,#pad .acts{display:flex;gap:9px;align-items:flex-end;justify-content:flex-end}
+  #pad button{-webkit-tap-highlight-color:transparent;touch-action:none;cursor:pointer;font-family:inherit;color:#fff;position:relative}
+  #pad kbd{position:absolute;right:5px;bottom:3px;font:700 9px/1 system-ui;color:rgba(255,220,160,.75);font-family:inherit}
+  body.touch #pad kbd{display:none}
+  .rk{display:flex;flex-direction:column;align-items:center;padding:5px;border-radius:36px;background:linear-gradient(180deg,rgba(52,60,70,.82),rgba(14,18,24,.86));border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 22px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.14);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  .rk .row{display:flex;gap:4px}
+  .rk button{width:60px;height:56px;border:0;border-radius:28px;background:radial-gradient(circle at 50% 30%,rgba(255,255,255,.22),rgba(255,255,255,.05) 70%);box-shadow:inset 0 -3px 0 rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.18);display:flex;flex-direction:column;align-items:center;justify-content:center;transition:transform .08s,background .12s,box-shadow .12s}
+  .rk.h button{width:56px;height:52px}
+  .rk button .i{font-size:22px;line-height:1;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+  .rk button .s{font-size:9px;font-weight:700;opacity:.8;margin-top:2px}
+  .rk .lb{font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#ffcf8a;padding:4px 2px;text-shadow:0 1px 2px #000}
+  .rk button.act,.ab.act{transform:scale(.93);background:radial-gradient(circle at 50% 35%,#ffb066,#e25f1c 75%);box-shadow:0 0 18px rgba(255,140,60,.75),inset 0 2px 4px rgba(0,0,0,.35)}
+  .ab{width:66px;height:66px;border-radius:50%;border:2px solid rgba(255,255,255,.22);background:radial-gradient(circle at 50% 30%,rgba(90,102,116,.9),rgba(18,24,30,.9) 72%);box-shadow:0 8px 20px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.2);display:flex;flex-direction:column;align-items:center;justify-content:center;transition:transform .08s,box-shadow .12s}
+  .ab .i{font-size:24px;line-height:1}
+  .ab .l{font-size:9.5px;font-weight:800;margin-top:3px;letter-spacing:.02em}
+  .ab.red{border-color:rgba(255,90,80,.55);background:radial-gradient(circle at 50% 30%,rgba(190,60,52,.95),rgba(70,16,14,.92) 72%)}
+  .ab.gold{border-color:rgba(255,200,90,.6);background:radial-gradient(circle at 50% 30%,rgba(214,150,40,.95),rgba(80,50,8,.92) 72%)}
+  @media (max-height:430px){ body.touch #pad{transform:scale(.8)} }
   #rotate{display:none;position:fixed;inset:0;z-index:40;background:#1b2229;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:18px;text-align:center;padding:30px}
   #rotate div{font-size:64px;animation:rot 2s ease-in-out infinite}
   @keyframes rot{0%,20%{transform:rotate(0)}50%,70%{transform:rotate(-90deg)}100%{transform:rotate(-90deg)}}
@@ -106,9 +127,12 @@
 <div id="top" class="panel"><span id="money">0 so'm</span><span id="mission"></span></div>
 
 <div id="veh">
-  <button class="vbtn" data-v="0">🚛 Kamaz<small>1</small></button>
-  <button class="vbtn" data-v="1">🚜 Ekskavator<small>2</small></button>
-  <button class="vbtn" data-v="2">🏗️ Kran<small>3</small></button>
+  <button class="vbtn" data-v="0">🚛<span> Kamaz</span><small>1</small></button>
+  <button class="vbtn" data-v="1">🚜<span> Ekskavator</span><small>2</small></button>
+  <button class="vbtn" data-v="2">🏗️<span> Kran</span><small>3</small></button>
+  <button class="vbtn" data-v="3">🚧<span> Buldozer</span><small>4</small></button>
+  <button class="vbtn" data-v="4">🚚<span> Lesovoz</span><small>5</small></button>
+  <button class="vbtn" data-v="5">🦾<span> Yog'och krani</span><small>6</small></button>
   <button class="vbtn" id="camBtn" title="Kamera (V)">🎥</button>
   <button class="vbtn" id="garBtn" title="Garaj va sozlamalar (G)">🔧</button>
   <button class="vbtn" id="sndBtn" title="Ovoz (M)">🔊</button>
@@ -121,7 +145,8 @@
 <div id="toasts"></div>
 <div id="card" class="panel hide"></div>
 
-<div id="touch"><div id="joy"><div id="knob"></div></div><div id="tbtns"></div></div>
+<div id="touch"><div id="joy"><div id="knob"></div></div></div>
+<div id="pad"></div>
 
 <div id="garage" class="modal hide">
   <div class="card">
@@ -140,10 +165,12 @@
     <h1>🚛 YUK TASHUVCHI 3D</h1>
     <p>Karyerda <b>ekskavator</b> bilan qum qazing, <b>kran</b> bilan tosh bloklarni ko'taring va hammasini <b>Kamaz</b>ga orting. Keyin Kamazni o'zingiz haydab, <b>yomg'irli sirpanchiq yo'l</b>, <b>chuqurlar</b> va <b>botqoqlik</b>dan o'tkazib omborga yetkazing.</p>
     <ul>
-      <li>⭐ Har bir reys yulduzlar bilan baholanadi: tez va yuk to'kmasdan yetkazing</li><li>⚡ Shoshilinch buyurtmalar — muddatida bajarsangiz katta mukofot</li><li>Uchala texnikani ham o'zingiz boshqarasiz: <b>1</b> Kamaz, <b>2</b> Ekskavator, <b>3</b> Kran</li>
+      <li>⭐ Har bir reys yulduzlar bilan baholanadi: tez va yuk to'kmasdan yetkazing</li><li>⚡ Shoshilinch buyurtmalar — muddatida bajarsangiz katta mukofot</li><li>Oltita texnikani o'zingiz boshqarasiz: <b>1</b> Kamaz, <b>2</b> Ekskavator, <b>3</b> Kran, <b>4</b> Buldozer, <b>5</b> Lesovoz, <b>6</b> Yog'och krani</li>
+      <li>🪵 O'rmonda yog'och krani changak bilan xodalarni lesovozga ortadi — lesopilkaga eltib soting</li>
+      <li>🚧 Buldozer otval bilan qumni surib to'playdi · ⛓ <b>K</b> — botib qolgan texnikani tros bilan tortib olish</li>
       <li>Qum uyumi qazilgan sari kamayadi, to'kilgan joyda o'sadi</li>
       <li>Tez haydasangiz yoki qattiq silkinsa, yuk to'kiladi</li>
-      <li>Botqoqda to'xtab qolsangiz, mashina botib qoladi</li>
+      <li>Botqoqda to'xtab qolsangiz, mashina botib qoladi — boshqa texnika bilan tortib chiqaring</li>
       <li><b>V</b> yoki 🎥 — kabina ichidan ko'rinish</li>
     </ul>
     <button class="big" id="startBtn" disabled>Yuklanmoqda…</button>
