@@ -24,7 +24,7 @@ function buildMountains() {
   const N = 34;
   for (let i = 0; i < N; i++) {
     const a = i / N * Math.PI * 2 + rnd() * 0.08;
-    const rx = 390 + rnd() * 90, rz = 250 + rnd() * 80;
+    const rx = 440 + rnd() * 90, rz = 270 + rnd() * 80;
     const x = Math.cos(a) * rx, z = Math.sin(a) * rz;
     const H = 70 + rnd() * 110, R = 60 + rnd() * 60;
     const g = new THREE.ConeGeometry(R, H, 10, 6); g.translate(0, H / 2, 0);
@@ -33,7 +33,7 @@ function buildMountains() {
       const y = p.getY(k), t = y / H, j = (1 - t) * 0.22 + 0.05;
       p.setX(k, p.getX(k) * (1 + (rnd() - 0.5) * j * 2)); p.setZ(k, p.getZ(k) * (1 + (rnd() - 0.5) * j * 2)); p.setY(k, y + (t > 0.02 && t < 0.98 ? (rnd() - 0.5) * H * 0.08 : 0));
       const sn = t > 0.62 + rnd() * 0.12 ? 1 : 0, c = new THREE.Color();
-      if (sn) c.copy(snow); else if (t < 0.25) c.copy(grassC).lerp(rock, t * 3); else c.copy(rock).lerp(dark, rnd() * 0.5);
+      if (sn) c.copy(snow); else if (t < 0.25) c.copy(rock).lerp(dark, 0.5 - t * 2); else c.copy(rock).lerp(dark, rnd() * 0.5);
       cols.push(c.r, c.g, c.b);
     }
     g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); g.computeVertexNormals();

@@ -55,6 +55,8 @@
   #helpBtn kbd{font-family:inherit;background:rgba(255,255,255,.14);border-radius:4px;padding:0 5px;margin-left:4px}
   #help kbd{display:inline-block;min-width:20px;text-align:center;background:rgba(255,255,255,.14);border-radius:4px;padding:0 5px;font-family:inherit;font-weight:700;color:#ffd27a}
   #help h4{font-size:13px;margin-bottom:4px;color:#ffc94d}
+  #mini.off{display:none!important}
+  #mapBtn.on{background:#e25f1c;color:#fff}
   #mini{position:fixed;right:10px;bottom:10px;width:220px;height:110px;border-radius:10px;border:1px solid rgba(255,255,255,.15)}
   #toasts{display:flex;flex-direction:column;align-items:center;gap:5px}
   .toast{padding:6px 14px;border-radius:10px;background:rgba(18,24,30,.82);font-weight:600;font-size:13.5px;animation:tin .25s ease-out;transition:opacity .4s;text-align:center;max-width:100%}
@@ -83,7 +85,8 @@
   body.touch #help,body.touch #helpBtn{display:none}
   body.touch #mini{width:124px;height:62px;top:auto;bottom:auto;right:auto;left:calc(10px + env(safe-area-inset-left));opacity:.92}
   body.touch #stats{font-size:10.5px;width:176px;padding:6px 9px;line-height:1.3}
-  body.touch #stats .name{font-size:12.5px;margin-bottom:2px}
+  body.touch #stats .name{display:none}
+  body.touch #stats{top:calc(4px + env(safe-area-inset-top));left:calc(4px + env(safe-area-inset-left));width:150px;font-size:9.5px;padding:4px 7px;border-radius:8px;background:rgba(18,24,30,.5)}
   body.touch #stats small{display:none}
   body.touch #stats .bar{height:5px;margin:1px 0 3px}
   body.touch #top{bottom:calc(6px + env(safe-area-inset-bottom));left:calc(160px + env(safe-area-inset-left));transform:none;font-size:11px;gap:0 10px;padding:4px 10px;flex-wrap:wrap;max-width:230px;white-space:normal;line-height:1.35}
@@ -139,17 +142,17 @@
 { "imports": {
   "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
   "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
-  "./js/core.js": "./js/core.js?v=32",
-  "./js/world.js": "./js/world.js?v=32",
-  "./js/fx.js": "./js/fx.js?v=32",
-  "./js/cockpit.js": "./js/cockpit.js?v=32",
-  "./js/vehicles.js": "./js/vehicles.js?v=32",
-  "./js/vehicles2.js": "./js/vehicles2.js?v=32",
-  "./js/timber.js": "./js/timber.js?v=32",
-  "./js/site.js": "./js/site.js?v=32",
-  "./js/crusher.js": "./js/crusher.js?v=32",
-  "./js/vehicles3.js": "./js/vehicles3.js?v=32",
-  "./js/scenery.js": "./js/scenery.js?v=32"
+  "./js/core.js": "./js/core.js?v=33",
+  "./js/world.js": "./js/world.js?v=33",
+  "./js/fx.js": "./js/fx.js?v=33",
+  "./js/cockpit.js": "./js/cockpit.js?v=33",
+  "./js/vehicles.js": "./js/vehicles.js?v=33",
+  "./js/vehicles2.js": "./js/vehicles2.js?v=33",
+  "./js/timber.js": "./js/timber.js?v=33",
+  "./js/site.js": "./js/site.js?v=33",
+  "./js/crusher.js": "./js/crusher.js?v=33",
+  "./js/vehicles3.js": "./js/vehicles3.js?v=33",
+  "./js/scenery.js": "./js/scenery.js?v=33"
 } }
 </script>
 </head>
@@ -171,13 +174,14 @@
   <button class="vbtn" id="camBtn" title="Kamera (V)">🎥</button>
   <button class="vbtn" id="garBtn" title="Garaj va sozlamalar (G)">🔧</button>
   <button class="vbtn" id="sndBtn" title="Ovoz (M)">🔊</button>
+  <button class="vbtn" id="mapBtn" title="Xarita (B)">🗺️</button>
   <button class="vbtn" id="fsBtn" title="To'liq ekran">⛶</button>
 </div>
 
 <div id="stats" class="panel"><div class="name" id="vname"></div><div id="vinfo"></div><div id="status"></div></div>
 <div id="help" class="panel hide"></div>
 <div id="helpBtn" class="panel">❔ Boshqaruv<kbd>H</kbd></div>
-<canvas id="mini" width="480" height="240"></canvas>
+<canvas id="mini" class="off" width="480" height="240"></canvas>
 <div id="center"><div id="card" class="panel hide"></div><div id="toasts"></div></div>
 
 <div id="touch"><div id="joy"><div id="knob"></div></div></div>
@@ -246,6 +250,6 @@
   document.addEventListener('click', function (e) { if (e.target && e.target.id === 'startBtn') chk(6000); });
 })();
 </script>
-<script type="module" src="js/main.js?v=32"></script>
+<script type="module" src="js/main.js?v=33"></script>
 </body>
 </html>

@@ -513,6 +513,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyG') openGarage();
   if (e.code === 'KeyT') towVehicle(active);
   if (e.code === 'KeyM') toggleSound();
+  if (e.code === 'KeyB') toggleMap();
   if (e.code === 'KeyN') horn();
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Space' && (active === kamaz || active === fura)) airBrake(); });
@@ -644,7 +645,7 @@ const HELP = {
 };
 function toggleHelp(on) { const h = $('help'), v = on ?? h.classList.contains('hide'); h.classList.toggle('hide', !v); $('helpBtn').innerHTML = v ? '✖ Yopish<kbd>H</kbd>' : '❔ Boshqaruv<kbd>H</kbd>'; }
 $('helpBtn').onclick = () => toggleHelp();
-const COMMON = `<br><br><kbd>1</kbd>…<kbd>9</kbd> / <kbd>Tab</kbd> — texnika · <kbd>K</kbd> — tros (tortish) · <kbd>N</kbd> — signal · <kbd>V</kbd> — kabina kamerasi · <kbd>C</kbd> — kamerani tiklash<br><kbd>G</kbd> — garaj · <kbd>T</kbd> — evakuator · <kbd>H</kbd> — yordam · <kbd>M</kbd> — ovoz`;
+const COMMON = `<br><br><kbd>1</kbd>…<kbd>9</kbd> / <kbd>Tab</kbd> — texnika · <kbd>K</kbd> — tros (tortish) · <kbd>N</kbd> — signal · <kbd>V</kbd> — kabina kamerasi · <kbd>C</kbd> — kamerani tiklash<br><kbd>G</kbd> — garaj · <kbd>T</kbd> — evakuator · <kbd>H</kbd> — yordam · <kbd>M</kbd> — ovoz · <kbd>B</kbd> — xarita`;
 /* Boshqaruv paneli: 'v' — tik rokker (▲/▼), 'h' — gorizontal rokker, 'b' — dumaloq tugma */
 const PAD = {
   Kamaz: [['v', 'Kuzov', 'KeyX', 'KeyZ', 'X', 'Z'], ['b', '🛑', 'Tormoz', 'Space', 'Space', 'red'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
@@ -844,6 +845,12 @@ function dayBtnTxt() { $('dayBtn').textContent = state.dayCycle === false ? "�
 $('dayBtn').onclick = () => { state.dayCycle = state.dayCycle === false; if (state.dayCycle) state.hour = 9; dayBtnTxt(); save(); }; dayBtnTxt();
 document.querySelectorAll('#qsel button').forEach(b => b.onclick = () => { if (b.dataset.q !== QUALITY) { save(); setQuality(b.dataset.q); } });
 $('resetGame').onclick = () => { if (confirm("Barcha natijalar o'chiriladi. Davom etasizmi?")) { localStorage.removeItem(SAVE_KEY); location.reload(); } };
+function toggleMap(on) {
+  const m = $('mini'), v = on ?? m.classList.contains('off'); m.classList.toggle('off', !v); $('mapBtn').classList.toggle('on', v);
+  try { localStorage.setItem('yuk3d_map', v ? '1' : '0'); } catch (e) {}
+}
+$('mapBtn').onclick = () => toggleMap();
+if (localStorage.getItem('yuk3d_map') === '1') toggleMap(true);
 $('fsBtn').onclick = () => { const d = document.documentElement; if (!document.fullscreenElement) (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d).then?.(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch?.(() => {}); else document.exitFullscreen?.(); };
 
 /* ---------------- PWA ---------------- */
@@ -938,7 +945,7 @@ function tick(dt, noRender) {
   G.windU.value = time * (1 + rainI);
 
   updateAudio(rainI, time);
-  hudT += dt; if (hudT > 0.1) { hudT = 0; updateHUD(); drawMini(); }
+  hudT += dt; if (hudT > 0.1) { hudT = 0; updateHUD(); if (!$('mini').classList.contains('off')) drawMini(); }
   if (cardT > 0) { cardT -= dt; if (cardT <= 0) $('card').classList.add('hide'); }
   saveT += dt; if (saveT > 6) { saveT = 0; save(); }
   if (!noRender) renderer.render(scene, camera);

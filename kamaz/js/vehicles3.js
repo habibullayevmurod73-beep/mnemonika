@@ -86,7 +86,13 @@ export class WheelLoader extends Vehicle {
     for (let i = 0; i < 9; i++) box(bk, [0.12, 0.08, 0.28], [-W / 2 + 0.2 + i * (W - 0.4) / 8, -0.16, 1.42], MAT.steel, false);
     box(bk, [W, 0.35, 0.08], [0, 1.3, -0.2], YD);
     for (const sd of [-1, 1]) box(bk, [0.2, 0.5, 0.3], [sd * 0.85, 0.3, -0.5], MAT.steelDark);
-    this.content = mesh(bk, new THREE.BoxGeometry(W - 0.2, 1, 1.25), MAT.sand, [0, 0.2, 0.45]); this.content.visible = false;
+    // cho'michdagi qum: o'rtasi do'ng, chetlari silliq tushadigan uyum (to'rtburchak emas)
+    const hg = new THREE.PlaneGeometry(W - 0.22, 1.5, 24, 10); hg.rotateX(-Math.PI / 2);
+    { const p = hg.attributes.position; for (let i = 0; i < p.count; i++) { const u = p.getX(i) / ((W - 0.22) / 2), v = p.getZ(i) / 0.75;
+      const ex = 1 - Math.pow(Math.abs(u), 5), ez = 1 - Math.pow(Math.abs(v), 2.2), back = 0.75 + 0.25 * (-v);
+      const nz = 0.06 * Math.sin(u * 7.3 + v * 3.1) + 0.04 * Math.sin(u * 13.7 - v * 5.9);
+      p.setY(i, Math.max(0, ex * ez * back + nz * ex * ez)); } hg.computeVertexNormals(); }
+    this.content = mesh(bk, hg, MAT.sand, [0, -0.1, 0.45]); this.content.visible = false;
     this.tip = anchor(bk, [0, -0.1, 1.2]);
     this.hyds = [
       new Hyd(fr, anchor(fr, [-0.62, 1.25, 0.95]), anchor(arm, [-0.62, -0.25, 1.15]), 0.13, 0.08, 0.6),
@@ -128,7 +134,7 @@ export class WheelLoader extends Vehicle {
   updateVisual() {
     for (const h of this.hyds) h.update(); runWipers(this.wipers, this.wst, this._dt || 1 / 60, 2.2);
     this.content.visible = this.load > 0.03;
-    const k = this.load / this.cap; this.content.scale.set(1, 0.25 + 0.95 * k, 0.6 + 0.4 * k); this.content.position.y = -0.05 + 0.45 * k;
+    const k = this.load / this.cap; this.content.scale.set(0.9 + 0.1 * k, 0.15 + 1.05 * k, 0.75 + 0.25 * k); this.content.position.y = -0.12 + 0.12 * k;
   }
 }
 
