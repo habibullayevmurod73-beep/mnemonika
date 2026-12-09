@@ -19,39 +19,45 @@
   #c{position:fixed;inset:0;width:100%;height:100%;display:block}
   .panel{background:rgba(18,24,30,.68);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.08);border-radius:12px}
   .hide{display:none!important}
-  #card{position:fixed;top:20%;left:50%;transform:translateX(-50%);z-index:8;min-width:300px;max-width:92vw;padding:16px 22px;text-align:center;pointer-events:none;animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
-  #card h3{margin:0 0 6px;font-size:21px;color:#ffc94d}
-  #card .stars{font-size:34px;letter-spacing:4px;margin:4px 0 8px}
+  /* Markaziy ustun: natija kartasi va xabarlar — ekranning tepasida, ko'rinishni to'smaydi */
+  #center{position:fixed;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:8;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;width:min(480px,46vw)}
+  #card{width:100%;padding:10px 16px;text-align:center;font-size:13.5px;line-height:1.45;animation:pop .35s cubic-bezier(.2,1.6,.4,1);transform-origin:50% 0}
+  #card h3{margin:0 0 4px;font-size:17px;color:#ffc94d}
+  #card .stars{font-size:28px;letter-spacing:4px;margin:2px 0 4px}
   #card .stars i{font-style:normal;opacity:.22;filter:grayscale(1)}
   #card .stars i.on{opacity:1;filter:none;display:inline-block;animation:star .5s ease-out backwards}
   #card .stars i.on:nth-child(2){animation-delay:.15s} #card .stars i.on:nth-child(3){animation-delay:.3s}
-  #card table{margin:0 auto;font-size:14px;border-spacing:10px 2px;text-align:left}
+  #card table{margin:0 auto;font-size:13px;border-spacing:10px 2px;text-align:left}
   #card td:last-child{text-align:right;font-weight:700}
-  #card .tot{font-size:19px;color:#7ee081;font-weight:800;margin-top:8px}
+  #card .tot{font-size:16px;color:#7ee081;font-weight:800;margin-top:4px}
   #card .bad{color:#ff8a80}
-  @keyframes pop{from{opacity:0;transform:translateX(-50%) scale(.6)}to{opacity:1;transform:translateX(-50%) scale(1)}}
+  @keyframes pop{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
   @keyframes star{from{transform:scale(2.4) rotate(-40deg);opacity:0}to{transform:none;opacity:1}}
   .rush{color:#ffb74d;font-weight:700} .rush.hot{color:#ff5a4d;animation:blink .8s infinite}
   @keyframes blink{50%{opacity:.45}}
   .hidden{display:none}
-  #top{position:fixed;top:10px;left:50%;transform:translateX(-50%);padding:8px 16px;display:flex;gap:18px;align-items:center;font-size:14px;white-space:nowrap}
+  #top{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:6px 14px;display:flex;gap:14px;align-items:center;font-size:13px;white-space:nowrap;z-index:4}
+  #clock{font-weight:700;color:#cfe3ff}
   #top b{color:#ffc94d}
   #money{font-weight:700;color:#7ee081;font-size:16px}
   #veh{position:fixed;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:70vw}
   .vbtn{border-radius:10px;padding:8px 12px;font-size:14px;font-weight:600;color:#dfe5ea;background:rgba(18,24,30,.72);border:1px solid rgba(255,255,255,.1);cursor:pointer}
   .vbtn.on{background:#e25f1c;color:#fff;border-color:#ff9a5a}
   .vbtn small{opacity:.6;margin-left:4px}
-  #stats{position:fixed;top:calc(10px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));padding:10px 14px;min-width:230px;font-size:13px;line-height:1.55}
+  #stats{position:fixed;top:calc(10px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));padding:8px 12px;width:240px;font-size:12.5px;line-height:1.45}
+  #stats small{font-size:10.5px;opacity:.8}
   #stats .name{font-size:16px;font-weight:700;margin-bottom:4px}
   .bar{height:8px;border-radius:5px;background:rgba(255,255,255,.12);overflow:hidden;margin:2px 0 6px}
   .bar i{display:block;height:100%;border-radius:5px;transition:width .15s}
   #status{color:#ff8a80;font-weight:600;min-height:18px}
-  #help{position:fixed;left:10px;bottom:10px;padding:10px 14px;font-size:12.5px;line-height:1.6;max-width:340px}
+  #help{position:fixed;left:10px;bottom:52px;padding:10px 14px;font-size:12.5px;line-height:1.6;max-width:340px;z-index:6}
+  #helpBtn{position:fixed;left:10px;bottom:10px;padding:7px 12px;font-size:13px;font-weight:700;color:#ffd27a;cursor:pointer;z-index:6}
+  #helpBtn kbd{font-family:inherit;background:rgba(255,255,255,.14);border-radius:4px;padding:0 5px;margin-left:4px}
   #help kbd{display:inline-block;min-width:20px;text-align:center;background:rgba(255,255,255,.14);border-radius:4px;padding:0 5px;font-family:inherit;font-weight:700;color:#ffd27a}
   #help h4{font-size:13px;margin-bottom:4px;color:#ffc94d}
-  #mini{position:fixed;right:10px;bottom:10px;width:240px;height:120px;border-radius:10px;border:1px solid rgba(255,255,255,.15)}
-  #toasts{position:fixed;top:64px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:5}
-  .toast{padding:8px 16px;border-radius:10px;background:rgba(18,24,30,.85);font-weight:600;font-size:15px;animation:tin .25s ease-out;transition:opacity .4s;white-space:nowrap}
+  #mini{position:fixed;right:10px;bottom:10px;width:220px;height:110px;border-radius:10px;border:1px solid rgba(255,255,255,.15)}
+  #toasts{display:flex;flex-direction:column;align-items:center;gap:5px}
+  .toast{padding:6px 14px;border-radius:10px;background:rgba(18,24,30,.82);font-weight:600;font-size:13.5px;animation:tin .25s ease-out;transition:opacity .4s;text-align:center;max-width:100%}
   @keyframes tin{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
   .modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,14,18,.55);z-index:20}
   .card{width:min(580px,92vw);max-height:92vh;overflow:auto;padding:22px 24px;border-radius:16px;background:#1e262e;border:1px solid rgba(255,255,255,.1);box-shadow:0 20px 60px rgba(0,0,0,.5)}
@@ -74,25 +80,35 @@
   #qsel button.on{background:#e25f1c;color:#fff}
   #touch{position:fixed;inset:0;pointer-events:none;display:none}
   body.touch #touch{display:block}
-  body.touch #help{display:none}
-  body.touch #mini{width:132px;height:66px;top:calc(54px + env(safe-area-inset-top));bottom:auto;right:auto;left:50%;transform:translateX(-50%);opacity:.9}
-  body.touch #stats{font-size:11px;min-width:160px;padding:7px 10px;line-height:1.35}
-  body.touch #stats .name{font-size:13px}
-  body.touch #top{top:auto;bottom:calc(6px + env(safe-area-inset-bottom));font-size:12px;gap:10px;padding:5px 12px}
+  body.touch #help,body.touch #helpBtn{display:none}
+  body.touch #mini{width:124px;height:62px;top:auto;bottom:auto;right:auto;left:calc(10px + env(safe-area-inset-left));opacity:.92}
+  body.touch #stats{font-size:10.5px;width:176px;padding:6px 9px;line-height:1.3}
+  body.touch #stats .name{font-size:12.5px;margin-bottom:2px}
+  body.touch #stats small{display:none}
+  body.touch #stats .bar{height:5px;margin:1px 0 3px}
+  body.touch #top{bottom:calc(6px + env(safe-area-inset-bottom));left:calc(160px + env(safe-area-inset-left));transform:none;font-size:11px;gap:0 10px;padding:4px 10px;flex-wrap:wrap;max-width:230px;white-space:normal;line-height:1.35}
+  body.touch #money{font-size:13px}
+  body.touch #center{top:calc(48px + env(safe-area-inset-top));width:min(380px,40vw)}
+  body.touch #card{font-size:11.5px;padding:6px 10px;line-height:1.3}
+  body.touch #card h3{font-size:13.5px;margin-bottom:2px}
+  body.touch #card .stars{font-size:20px;margin:0 0 2px}
+  body.touch #card table{font-size:11px;border-spacing:8px 0}
+  body.touch #card .tot{font-size:13px;margin-top:2px}
+  body.touch .toast{font-size:11.5px;padding:4px 10px}
   body.touch .vbtn{padding:6px 9px;font-size:12px}
   body.touch .vbtn small{display:none}
   body.touch .vbtn[data-v] span{display:none}
   body.touch .vbtn[data-v]{font-size:17px;padding:5px 9px}
-  #joy{position:absolute;left:calc(26px + env(safe-area-inset-left));bottom:calc(44px + env(safe-area-inset-bottom));width:150px;height:150px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.04) 40%,rgba(255,255,255,.12));border:2px solid rgba(255,255,255,.22);box-shadow:0 8px 24px rgba(0,0,0,.4),inset 0 0 20px rgba(0,0,0,.35);pointer-events:auto;touch-action:none}
-  #knob{position:absolute;left:50%;top:50%;width:66px;height:66px;margin:-33px 0 0 -33px;border-radius:50%;background:radial-gradient(circle at 40% 32%,#fff9,#ffffff30 60%,#0003);border:2px solid rgba(255,255,255,.7);box-shadow:0 6px 14px rgba(0,0,0,.45)}
+  #joy{position:absolute;left:calc(22px + env(safe-area-inset-left));bottom:calc(30px + env(safe-area-inset-bottom));width:140px;height:140px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.04) 40%,rgba(255,255,255,.12));border:2px solid rgba(255,255,255,.22);box-shadow:0 8px 24px rgba(0,0,0,.4),inset 0 0 20px rgba(0,0,0,.35);pointer-events:auto;touch-action:none}
+  #knob{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;background:radial-gradient(circle at 40% 32%,#fff9,#ffffff30 60%,#0003);border:2px solid rgba(255,255,255,.7);box-shadow:0 6px 14px rgba(0,0,0,.45)}
   .achs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
   .ach{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);opacity:.45;filter:grayscale(1)}
   .ach.on{opacity:1;filter:none;border-color:rgba(255,200,90,.5);background:linear-gradient(160deg,rgba(255,190,80,.16),rgba(255,255,255,.04))}
   .ach span{font-size:22px} .ach b{font-size:13px} .ach small{font-size:11px;opacity:.75}
   /* ---- Boshqaruv paneli: rokkerlar va dumaloq tugmalar ---- */
-  #pad{position:fixed;right:calc(12px + env(safe-area-inset-right));bottom:144px;display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:5;user-select:none;-webkit-user-select:none;transform-origin:100% 100%}
-  body:not(.touch) #pad{transform:scale(.86)}
-  body.touch #pad{bottom:calc(46px + env(safe-area-inset-bottom))}
+  #pad{position:fixed;right:calc(12px + env(safe-area-inset-right));bottom:128px;display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:5;user-select:none;-webkit-user-select:none;transform-origin:100% 100%}
+  body:not(.touch) #pad{transform:scale(.72)}
+  body.touch #pad{bottom:calc(10px + env(safe-area-inset-bottom));transform:scale(.86)}
   #pad .rocks,#pad .acts{display:flex;gap:9px;align-items:flex-end;justify-content:flex-end}
   #pad button{-webkit-tap-highlight-color:transparent;touch-action:none;cursor:pointer;font-family:inherit;color:#fff;position:relative}
   #pad kbd{position:absolute;right:5px;bottom:3px;font:700 9px/1 system-ui;color:rgba(255,220,160,.75);font-family:inherit}
@@ -110,40 +126,48 @@
   .ab .l{font-size:9.5px;font-weight:800;margin-top:3px;letter-spacing:.02em}
   .ab.red{border-color:rgba(255,90,80,.55);background:radial-gradient(circle at 50% 30%,rgba(190,60,52,.95),rgba(70,16,14,.92) 72%)}
   .ab.gold{border-color:rgba(255,200,90,.6);background:radial-gradient(circle at 50% 30%,rgba(214,150,40,.95),rgba(80,50,8,.92) 72%)}
-  @media (max-height:430px){ body.touch #pad{transform:scale(.8)} }
+  @media (max-height:430px){ body.touch #pad{transform:scale(.74)} body.touch #joy{width:124px;height:124px} }
+  @media (max-height:360px){ body.touch #pad{transform:scale(.66)} body.touch #mini{display:none} }
   #rotate{display:none;position:fixed;inset:0;z-index:40;background:#1b2229;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:18px;text-align:center;padding:30px}
   #rotate div{font-size:64px;animation:rot 2s ease-in-out infinite}
   @keyframes rot{0%,20%{transform:rotate(0)}50%,70%{transform:rotate(-90deg)}100%{transform:rotate(-90deg)}}
   @media (orientation:portrait) and (pointer:coarse){ #rotate{display:flex} }
-  @media (max-width:1100px){ #top{top:58px;left:auto;right:10px;transform:none} #toasts{top:110px} }
-  @media (max-width:700px){ #veh .vbtn small{display:none} #veh .vbtn{padding:7px 9px} }
+  @media (max-width:1380px){ .vbtn[data-v] span{display:none} .vbtn[data-v]{font-size:16px;padding:6px 10px} }
+  @media (max-width:760px){ #veh .vbtn small{display:none} #veh .vbtn{padding:6px 8px} #stats{width:200px} #mini{width:170px;height:85px} }
 </style>
 <script type="importmap">
 { "imports": {
   "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
   "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
-  "./js/core.js": "./js/core.js?v=27",
-  "./js/world.js": "./js/world.js?v=27",
-  "./js/fx.js": "./js/fx.js?v=27",
-  "./js/cockpit.js": "./js/cockpit.js?v=27",
-  "./js/vehicles.js": "./js/vehicles.js?v=27",
-  "./js/vehicles2.js": "./js/vehicles2.js?v=27",
-  "./js/timber.js": "./js/timber.js?v=27"
+  "./js/core.js": "./js/core.js?v=32",
+  "./js/world.js": "./js/world.js?v=32",
+  "./js/fx.js": "./js/fx.js?v=32",
+  "./js/cockpit.js": "./js/cockpit.js?v=32",
+  "./js/vehicles.js": "./js/vehicles.js?v=32",
+  "./js/vehicles2.js": "./js/vehicles2.js?v=32",
+  "./js/timber.js": "./js/timber.js?v=32",
+  "./js/site.js": "./js/site.js?v=32",
+  "./js/crusher.js": "./js/crusher.js?v=32",
+  "./js/vehicles3.js": "./js/vehicles3.js?v=32",
+  "./js/scenery.js": "./js/scenery.js?v=32"
 } }
 </script>
 </head>
 <body>
 <canvas id="c"></canvas>
 
-<div id="top" class="panel"><span id="money">0 so'm</span><span id="mission"></span></div>
+<div id="top" class="panel"><span id="clock"></span><span id="money">0 so'm</span><span id="mission"></span></div>
 
 <div id="veh">
-  <button class="vbtn" data-v="0">🚛<span> Kamaz</span><small>1</small></button>
-  <button class="vbtn" data-v="1">🚜<span> Ekskavator</span><small>2</small></button>
-  <button class="vbtn" data-v="2">🏗️<span> Kran</span><small>3</small></button>
-  <button class="vbtn" data-v="3">🚧<span> Buldozer</span><small>4</small></button>
-  <button class="vbtn" data-v="4">🚚<span> Lesovoz</span><small>5</small></button>
-  <button class="vbtn" data-v="5">🦾<span> Yog'och krani</span><small>6</small></button>
+  <button class="vbtn" data-v="0" title="Kamaz (1)">🚛<span> Kamaz</span><small>1</small></button>
+  <button class="vbtn" data-v="1" title="Ekskavator (2)">🚜<span> Ekskavator</span><small>2</small></button>
+  <button class="vbtn" data-v="2" title="Kran (3)">🏗️<span> Kran</span><small>3</small></button>
+  <button class="vbtn" data-v="3" title="Buldozer (4)">🚧<span> Buldozer</span><small>4</small></button>
+  <button class="vbtn" data-v="4" title="Lesovoz (5)">🚚<span> Lesovoz</span><small>5</small></button>
+  <button class="vbtn" data-v="5" title="Yog'och krani (6)">🦾<span> Yog'och krani</span><small>6</small></button>
+  <button class="vbtn" data-v="6" title="Frontal yuklagich (7)">🪣<span> Yuklagich</span><small>7</small></button>
+  <button class="vbtn" data-v="7" title="Traktor (8)">🌾<span> Traktor</span><small>8</small></button>
+  <button class="vbtn" data-v="8" title="Avtopogruzchik (9)">📦<span> Pogruzchik</span><small>9</small></button>
   <button class="vbtn" id="camBtn" title="Kamera (V)">🎥</button>
   <button class="vbtn" id="garBtn" title="Garaj va sozlamalar (G)">🔧</button>
   <button class="vbtn" id="sndBtn" title="Ovoz (M)">🔊</button>
@@ -151,10 +175,10 @@
 </div>
 
 <div id="stats" class="panel"><div class="name" id="vname"></div><div id="vinfo"></div><div id="status"></div></div>
-<div id="help" class="panel"></div>
+<div id="help" class="panel hide"></div>
+<div id="helpBtn" class="panel">❔ Boshqaruv<kbd>H</kbd></div>
 <canvas id="mini" width="480" height="240"></canvas>
-<div id="toasts"></div>
-<div id="card" class="panel hide"></div>
+<div id="center"><div id="card" class="panel hide"></div><div id="toasts"></div></div>
 
 <div id="touch"><div id="joy"><div id="knob"></div></div></div>
 <div id="pad"></div>
@@ -166,6 +190,7 @@
     <h3>⚙️ Grafika sifati</h3>
     <div id="qsel"><button data-q="low">Past</button><button data-q="mid">O'rta</button><button data-q="high">Yuqori</button></div>
     <p style="font-size:12.5px;margin-top:6px">Telefon qizib ketsa yoki sekin ishlasa — "Past"ni tanlang.</p>
+    <button class="big alt" id="dayBtn"></button>
     <button class="big" id="garClose">Yopish</button>
     <button class="big alt" id="resetGame">Yangi o'yin (hammasini o'chirish)</button>
   </div>
@@ -176,8 +201,13 @@
     <h1>🚛 YUK TASHUVCHI 3D</h1>
     <p>Karyerda <b>ekskavator</b> bilan qum qazing, <b>kran</b> bilan tosh bloklarni ko'taring va hammasini <b>Kamaz</b>ga orting. Keyin Kamazni o'zingiz haydab, <b>yomg'irli sirpanchiq yo'l</b>, <b>chuqurlar</b> va <b>botqoqlik</b>dan o'tkazib omborga yetkazing.</p>
     <ul>
-      <li>⭐ Har bir reys yulduzlar bilan baholanadi: tez va yuk to'kmasdan yetkazing</li><li>⚡ Shoshilinch buyurtmalar — muddatida bajarsangiz katta mukofot</li><li>Oltita texnikani o'zingiz boshqarasiz: <b>1</b> Kamaz, <b>2</b> Ekskavator, <b>3</b> Kran, <b>4</b> Buldozer, <b>5</b> Lesovoz, <b>6</b> Yog'och krani</li>
+      <li>⭐ Har bir reys yulduzlar bilan baholanadi: tez va yuk to'kmasdan yetkazing</li><li>⚡ Shoshilinch buyurtmalar — muddatida bajarsangiz katta mukofot</li><li>To'qqizta texnikani o'zingiz boshqarasiz: <b>1</b> Kamaz, <b>2</b> Ekskavator, <b>3</b> Kran, <b>4</b> Buldozer, <b>5</b> Lesovoz, <b>6</b> Yog'och krani, <b>7</b> Frontal yuklagich, <b>8</b> Traktor, <b>9</b> Avtopogruzchik</li>
       <li>🪵 O'rmonda yog'och krani changak bilan xodalarni lesovozga ortadi — lesopilkaga eltib soting</li>
+      <li>🏗️ <b>Qurilish maydoni</b>: tuproqni surib yo'l, tekis maydon, platforma quring, kotlovan qazing — nivelir nuqtalari yashil bo'lsa, buyurtma tayyor</li>
+      <li>🌲 Buldozer daraxtlarni yiqitadi (xoda bo'ladi), xarsangtoshlarni suradi</li>
+      <li>🌉 Maydonni soy kesib o'tadi: tuproq surib yoki Kamazda olib kelib to'ldiring — kechuv quring. Chuqur suvga kirgan texnika botib qoladi!</li>
+      <li>⚙️ <b>Tosh maydalagich</b>: xarsangni buldozer bilan orqa ta'minlagichga itaring yoki ekskavator cho'michida bunkerga tashlang — shag'al konveyerdan Kamaz kuzoviga tushadi</li>
+      <li>🌾 <b>Dala</b>: do'ngliklarni otval bilan kesib yo'l oching — kesilgan joyda o't o'rniga tuproq ochiladi</li>
       <li>🚧 Buldozer otval bilan qumni surib to'playdi · ⛓ <b>K</b> — botib qolgan texnikani tros bilan tortib olish</li>
       <li>Qum uyumi qazilgan sari kamayadi, to'kilgan joyda o'sadi</li>
       <li>Tez haydasangiz yoki qattiq silkinsa, yuk to'kiladi</li>
@@ -216,6 +246,6 @@
   document.addEventListener('click', function (e) { if (e.target && e.target.id === 'startBtn') chk(6000); });
 })();
 </script>
-<script type="module" src="js/main.js?v=27"></script>
+<script type="module" src="js/main.js?v=32"></script>
 </body>
 </html>

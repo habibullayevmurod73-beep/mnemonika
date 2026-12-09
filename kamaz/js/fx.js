@@ -2,7 +2,7 @@
 import { THREE, Q, T, MAT, scene, camera } from './core.js';
 import { terrainH } from './world.js';
 
-export const COL = { sand: [0.86, 0.71, 0.45], mud: [0.27, 0.2, 0.12], water: [0.6, 0.66, 0.66], smoke: [0.18, 0.18, 0.18], dust: [0.62, 0.53, 0.4], stone: [0.55, 0.55, 0.55], splash: [0.75, 0.8, 0.85] };
+export const COL = { sand: [0.86, 0.71, 0.45], mud: [0.27, 0.2, 0.12], water: [0.6, 0.66, 0.66], smoke: [0.18, 0.18, 0.18], dust: [0.62, 0.53, 0.4], stone: [0.55, 0.55, 0.55], dirt: [0.42, 0.27, 0.16], splash: [0.75, 0.8, 0.85] };
 
 class Particles {
   constructor(n, size, map, opacity, blending = THREE.NormalBlending) {

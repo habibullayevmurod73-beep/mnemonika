@@ -1,8 +1,8 @@
 /* Yangi texnika: Buldozer (qumni surib to'playdi), Lesovoz (tyagach + yog'och yarim tirkamasi), Yog'och krani (changakli manipulyator) */
 import { THREE, G, T, MAT, scene, clamp, lerp, box, rbox, cyl, mesh, sideProfile, makeWheel, Hyd } from './core.js';
-import { terrainH, baseH, surface, fieldAt } from './world.js';
+import { terrainH, baseH, surface, fieldAt, fields } from './world.js';
 import { emit, puff, COL } from './fx.js';
-import { Vehicle, driveWheeled, makeBelt, opCab, opInterior, kamazCab, chassisDetail, strut, planBody, runWipers, anchor, lamp, fender } from './vehicles.js';
+import { Vehicle, driveWheeled, waterDrag, makeBelt, opCab, opInterior, kamazCab, chassisDetail, strut, planBody, runWipers, anchor, lamp, fender } from './vehicles.js';
 import { IM, lever, wiper, screen, freeze } from './cockpit.js';
 
 const tA = new THREE.Vector3(), tB = new THREE.Vector3(), tC = new THREE.Vector3();
@@ -30,14 +30,15 @@ function driveTracked(v, dt, inp, P) {
   const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
   const hf = terrainH(v.x + fx * v.halfL, v.z + fz * v.halfL), hb = terrainH(v.x - fx * v.halfL, v.z - fz * v.halfL);
   const slope = (hf - hb) / (2 * v.halfL);
-  const target = thr * P.vmax * (1 - P.mudK * s.mud) * (1 - clamp(slope * Math.sign(thr), 0, 0.6)) * (1 - (v.drag || 0)) * (1 - 0.6 * v.sink);
+  const towedE = (v.towSpd || 0) > 0.2, wMul = waterDrag(v, s, dt, towedE);
+  const target = wMul * thr * P.vmax * (1 - P.mudK * s.mud) * (1 - clamp(slope * Math.sign(thr), 0, 0.6)) * (1 - (v.drag || 0)) * (1 - 0.6 * v.sink);
   v.spd = lerp(v.spd, target, 1 - Math.exp(-P.acc * dt));
   const yr = -turn * P.turn * (1 - 0.4 * s.mud);
   v.yaw += yr * dt;
   v.vx = fx * v.spd; v.vz = fz * v.spd; v.x += v.vx * dt; v.z += v.vz * dt;
   for (let i = 0; i < 2; i++) { const sd = i ? 1 : -1, m = v.beltMats[i], d = (v.spd + sd * -yr * P.x) * dt / 0.22; m.map.offset.x += d; m.normalMap.offset.x += d; }
   const towed = (v.towSpd || 0) > 0.2; v.towSpd = 0;
-  if (s.mud > 0.05) v.sink = clamp(v.sink + dt * ((towed ? 0 : 1) * s.mud * P.sinkK - Math.abs(v.spd) * 0.05), 0, P.maxSink); else v.sink = Math.max(0, v.sink - dt * 0.6);
+  if (s.mud > 0.05) v.sink = clamp(v.sink + dt * ((towed ? 0 : 1) * s.mud * P.sinkK - Math.abs(v.spd) * 0.05), 0, s.water > 0.18 ? 1 : P.maxSink); else v.sink = Math.max(0, v.sink - dt * 0.6);
   v.thr = Math.min(1, Math.abs(thr) + Math.abs(turn) * 0.6);
   v.splash(v.spd, s); v.trackMarks();
   return s;
@@ -80,7 +81,7 @@ export class Bulldozer extends Vehicle {
     super({ name: 'Buldozer', icon: '🚧', halfL: 2.2, halfW: 1.35, camH: 2.6, camD: 14,
       circles: [{ z: -1.3, r: 1.5 }, { z: 0.5, r: 1.5 }, { z: 2.6, r: 1.6 }],
       markPts: [{ x: 1.05, z: 0, w: 0.56 }, { x: -1.05, z: 0, w: 0.56 }] });
-    this.spd = 0; this.bladeH = 0.35; this.massT = 20; this.pull = 75; this.moved = 0; this.pushed = 0; this.drag = 0;
+    this.spd = 0; this.bladeH = 0.35; this.massT = 20; this.pull = 75; this.moved = 0; this.pushed = 0; this.drag = 0; this.load = 0; this.contactL = 1.55; this.contactW = 1.0;
     const g = this.group, Y = MAT.yellow;
     this.blob(3.4, 6.4);
     this.beltMats = trackSet(g, { len: 2.9, r: 0.42, w: 0.56, x: 1.05, rollers: 6 });
@@ -134,27 +135,34 @@ export class Bulldozer extends Vehicle {
     freeze(g);
     // pichoq (otval)
     const bl = this.blade = new THREE.Group(); bl.position.set(0, 0, 2.62); g.add(bl);
-    const front = [], back = [];
-    for (let i = 0; i <= 10; i++) { const t = i / 10, z = 0.06 - 0.27 * Math.sin(Math.PI * t) + 0.08 * t, y = t * 1.18; front.push([z, y]); back.unshift([z - 0.08 - 0.05 * Math.sin(Math.PI * t), y]); }
-    mesh(bl, sideProfile([...front, ...back], 3.5, 0.02), Y);
-    box(bl, [3.5, 0.12, 0.1], [0, 0.05, 0.05], MAT.steelDark);
-    for (const sd of [-1, 1]) { mesh(bl, sideProfile([[0.12, 0], [0.12, 0.3], [-0.05, 1.1], [-0.28, 1.15], [-0.32, 0]], 0.06, 0.01), Y, [sd * 1.76, 0, 0]); const e = box(bl, [0.09, 0.32, 0.3], [sd * 1.76, 0.16, 0.0], MAT.steelDark); e.rotation.x = -0.1; }
-    box(bl, [3.4, 0.1, 0.06], [0, 0.32, -0.21], MAT.steelDark, false);
-    for (const x of [-1.25, -0.45, 0.45, 1.25]) box(bl, [0.08, 0.95, 0.2], [x, 0.58, -0.28], Y);
-    box(bl, [3.2, 0.12, 0.16], [0, 1.02, -0.26], Y);
+    // haqiqiy otval profili: pastda oldinga chiqqan pichoq, o'rtasi botiq, tepasi oldinga bukilgan lab
+    const zf = t => 0.16 - 0.3 * Math.sin(Math.PI * t) - 0.02 * t, H = 1.28, front = [], back = [], side = [];
+    for (let i = 0; i <= 12; i++) { const t = i / 12, y = 0.08 + t * (H - 0.08); front.push([zf(t), y]); back.unshift([zf(t) - 0.07, y]); side.push([zf(t) + 0.03, y]); }
+    mesh(bl, sideProfile([...front, ...back], 3.5, 0.015), Y);
+    // pichoq (almashtiriladigan po'lat tig') va burchak tishlari
+    const ce = box(bl, [3.52, 0.2, 0.07], [0, 0.1, 0.17], MAT.steel); ce.rotation.x = -0.35;
+    for (const sd of [-1, 1]) { const ct = box(bl, [0.22, 0.22, 0.09], [sd * 1.66, 0.1, 0.2], MAT.steelDark); ct.rotation.x = -0.35; }
+    for (let i = -4; i <= 4; i++) box(bl, [0.035, 0.035, 0.035], [i * 0.38, 0.17, 0.215], MAT.black, false);   // boltlar
+    // yon plitalar: yuza shaklini kuzatadi, orqada to'g'ri
+    for (const sd of [-1, 1]) mesh(bl, sideProfile([...side, [-0.42, H], [-0.42, 0.08]], 0.07, 0.01), Y, [sd * 1.77, 0, 0]);
+    // tepadagi lab (spill guard) — oldinga qiyalab
+    const lip = box(bl, [3.4, 0.06, 0.22], [0, H + 0.02, zf(1) + 0.02], Y); lip.rotation.x = 0.35;
+    // orqa karkas: gorizontal to'sinlar va vertikal qovurg'alar
+    box(bl, [3.3, 0.16, 0.2], [0, 0.32, -0.26], Y); box(bl, [3.3, 0.14, 0.18], [0, 1.0, -0.22], Y);
+    for (const x of [-1.25, -0.45, 0.45, 1.25]) box(bl, [0.08, 0.95, 0.28], [x, 0.66, -0.3], MAT.steelDark, false);
     freeze(bl);
     this.armA = [anchor(g, [-1.42, 0.42, -0.15]), anchor(g, [1.42, 0.42, -0.15])];
-    this.armB = [anchor(bl, [-1.42, 0.35, -0.3]), anchor(bl, [1.42, 0.35, -0.3])];
+    this.armB = [anchor(bl, [-1.42, 0.34, -0.36]), anchor(bl, [1.42, 0.34, -0.36])];
     this.arms = [beam(g, 0.16, 0.24, Y), beam(g, 0.16, 0.24, Y)];
     // diagonal tirgak (chapda) va qiyalik silindri (o'ngda)
-    this.braceB = [anchor(bl, [-1.05, 0.9, -0.3]), anchor(bl, [1.05, 0.9, -0.3])];
+    this.braceB = [anchor(bl, [-1.05, 0.98, -0.32]), anchor(bl, [1.05, 0.98, -0.32])];
     this.braces = [beam(g, 0.1, 0.1, MAT.steelDark), beam(g, 0.07, 0.07, MAT.chrome)];
     for (const sd of [-1, 1]) cyl(g, 0.16, 0.16, 0.18, [sd * 1.42, 0.42, -0.15], MAT.steelDark, [0, 0, Math.PI / 2], 14);
     this.lifts = [new Hyd(g, anchor(g, [-0.72, 1.4, 1.75]), anchor(bl, [-0.72, 0.98, -0.32]), 0.09, 0.055, 0.62), new Hyd(g, anchor(g, [0.72, 1.4, 1.75]), anchor(bl, [0.72, 0.98, -0.32]), 0.09, 0.055, 0.62)];
     this.head = headLight(g, 2.2);
     this.applyBlade();
   }
-  applyBlade() { this.blade.position.y = this.bladeH; this.blade.rotation.x = 0.04 - this.bladeH * 0.05; }
+  applyBlade() { this.blade.position.y = this.bladeH; this.blade.rotation.x = -0.02 - this.bladeH * 0.04; }
   cabView() { return { frame: this.group, pos: [0, 2.28, -0.95], pitch: -0.17 }; }
   update(dt, inp) {
     this.inp = inp; this._dt = dt;
@@ -164,28 +172,79 @@ export class Bulldozer extends Vehicle {
     this.applyBlade(); this.place(dt);
     this.pushSand(dt); smoke(this, this.drag > 0.05 ? 2 : 1);
   }
-  /** Pichoq qumni kesib oldinga suradi: oldida tepa (val) hosil bo'ladi */
+  /** Haqiqiy surish: otval tig'i yo'lidagi qatlamni kesadi, tuproq otval oldida uyum (val) bo'lib yig'iladi va
+   *  u bilan birga siljiydi; chetlardan yonga to'kilib izning ikki tomonida val qoladi; otval to'lsa — tepasidan oshib
+   *  to'kiladi va gusenitsalar sirpanadi. Orqaga yurganda tushirilgan otval yuzani tekislaydi. */
   pushSand(dt) {
-    this.drag = lerp(this.drag, 0, 0.2); this.moved = 0;
-    if (this.bladeH > 0.7 || this.spd < 0.12) return;
+    this.moved = 0; this.loadT = (this.loadT || 0) + dt;
+    const gy = this.y - this.sink * 0.65; this.refY = this.refY === undefined || Math.abs(this.refY - gy) > 3 ? gy : lerp(this.refY, gy, 1 - Math.exp(-0.7 * dt));
+    if (this.loadT > 0.2) { this.loadT = 0; this.measureLoad(); }
+    this.drag = lerp(this.drag, clamp(this.load / 6, 0, 1) * 0.6, 1 - Math.exp(-4 * dt));
+    if (this.bladeH > 0.75) return;
     this.group.updateMatrixWorld(true);
-    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw); let moved = 0;
-    for (let i = 0; i < 9; i++) {
-      this.blade.localToWorld(tA.set(-1.6 + i * 0.4, 0.03, 0.25));
-      const fld = fieldAt(tA.x, tA.z); if (!fld) continue;
-      const top = terrainH(tA.x, tA.z), cutY = Math.max(tA.y, baseH(tA.x, tA.z));
-      if (top <= cutY + 0.015) continue;
-      // otval oldidagi va ostidagi ortiqcha qum (0.4 m kenglikdagi bo'lak) to'liq kesiladi
-      const got = fld.remove(tA.x, tA.z, Math.min(top - cutY, 1.2) * 0.4 * (0.5 + this.spd * dt * 2), 0.3);
-      if (got <= 0) continue;
-      const ax = tA.x + fx * 1.15, az = tA.z + fz * 1.15, tf = fieldAt(ax, az);
-      if (tf) tf.add(ax, az, got, 0.45); else fld.add(tA.x - fx * 0.3, tA.z - fz * 0.3, got, 0.5);
-      moved += got;
-      if (this.onPush) this.onPush(tA.x, tA.z, ax, az, got);
-      if (Math.random() < 0.15) emit(ax, tA.y + 0.9, az, (Math.random() - 0.5) * 1.5 + fx, 0.8 + Math.random(), (Math.random() - 0.5) * 1.5 + fz, COL.sand, 1, 1);
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), lx = fz, lz = -fx, ds = this.spd * dt;
+    if (ds < 0) { if (this.bladeH < 0.2) this.backDrag(-ds, fx, fz, lx, lz); return; }
+    if (ds < 0.002) return;
+    const N = 12, W = 3.5, full = this.load > 6, bins = this._bins || (this._bins = new Float32Array(N));
+    bins.fill(0);
+    // tig' markazi (otval pastki qirrasi) — otval tuproqdan o'ta olmaydi: uning ostidagi va orqasidagi ortiqcha tuproq to'liq olinadi
+    this.blade.localToWorld(tA.set(0, 0.03, 0.2));
+    // avto-tekislash: tig' gusenitsalar yaqinda yurgan o'rtacha sathdan (refY) pastga sho'ng'imaydi
+    const ex = tA.x, ez = tA.z, cutY = this.refY + this.bladeH + 0.02; let moved = 0, clr = null, src = null;
+    for (const f of fields) { const v = f.scrape(ex, ez, cutY, fx, fz, W, -1.3, 0.08, bins); if (v > 0) { moved += v; if (!src || v > 0.01) src = f; } }
+    if (moved > 0) for (const f of fields) f.setWall(ex, ez, fx, fz, W + 0.2, -1.6, 0.05);
+    if (moved > 0) {
+      clr = src.mesh.material === MAT.sand ? COL.sand : COL.dirt;
+      const off = 0.4 + clamp(this.load / 6, 0, 1) * 0.55;
+      for (let i = 0; i < N; i++) {
+        const got = bins[i]; if (got <= 0) continue;
+        const u = -W / 2 + W / N * (i + 0.5), edge = i === 0 || i === N - 1, side = i === 0 ? -1 : 1;
+        // chetdagi ustunlar: bir qismi otval yonidan oqib chiqadi (izning ikki chetida val); to'la bo'lsa — ko'proq
+        const spill = edge ? (full ? 0.5 : 0.07) : (full ? 0.1 : 0);
+        const ax = ex + fx * off + lx * u * 0.8, az = ez + fz * off + lz * u * 0.8, tf = fieldAt(ax, az) || src;
+        tf.add(ax, az, got * (1 - spill), 0.42);
+        if (spill > 0) {
+          const sx = edge ? side : (u < 0 ? -1 : 1), d = W / 2 + 0.75, bx = ex + lx * sx * d + fx * 0.1, bz = ez + lz * sx * d + fz * 0.1;
+          (fieldAt(bx, bz) || src).add(bx, bz, got * spill, 0.5);
+          if (Math.random() < 0.2) emit(bx, cutY + 0.7, bz, lx * sx * 0.8, 0.4 + Math.random() * 0.6, lz * sx * 0.8, clr, 0.9, 1);
+        }
+        if (this.onPush) this.onPush(ex + lx * u, ez + lz * u, ax, az, got);
+      }
     }
+    for (const f of fields) f.clearWall();
     this.moved = moved; this.pushed += moved;
-    this.drag = clamp(this.drag + moved / Math.max(dt, 1e-3) * 0.02, 0, 0.55);
+    if (moved > 0 && clr) {
+      // uyum ustidan kesaklar oldinga dumalaydi, past chang
+      const n = Math.min(4, moved / Math.max(dt, 1e-3) * 0.6 * dt * 30);
+      for (let k = 0; k < n; k++) {
+        if (Math.random() > 0.55) continue;
+        const u = (Math.random() - 0.5) * W * 0.9; this.blade.localToWorld(tA.set(u, 0.9 + Math.random() * 0.5, 0.55));
+        emit(tA.x, tA.y, tA.z, fx * (0.8 + this.spd * 0.6) + (Math.random() - 0.5) * 0.6, 0.6 + Math.random() * 0.9, fz * (0.8 + this.spd * 0.6) + (Math.random() - 0.5) * 0.6, clr, 0.8 + Math.random() * 0.6, 1);
+      }
+      if (Math.random() < 0.18) { this.blade.localToWorld(tA.set((Math.random() - 0.5) * W, 0.3, 0.9)); puff(tA.x, tA.y, tA.z, fx * 0.5, 0.3, fz * 0.5, COL.dust, 2.2, -0.02); }
+    }
+    // otval to'lgan: gusenitsalar sirpanadi, orqaga tuproq otiladi
+    if (full && this.inp && this.inp.y > 0.3 && Math.random() < 0.5) for (const sd of [-1, 1]) emit(this.x - fx * 2.3 + lx * sd * 1.05, this.y + 0.2, this.z - fz * 2.3 + lz * sd * 1.05, -fx * 2 + (Math.random() - 0.5), 1 + Math.random() * 1.5, -fz * 2 + (Math.random() - 0.5), clr || COL.dust, 1, 1);
+  }
+  /** Otval oldidagi yuk hajmi (m³): tig' sathidan yuqoridagi tuproq, 0…1.6 m oldinda */
+  measureLoad() {
+    this.group.updateMatrixWorld(true); let v = 0;
+    for (let a = 0; a < 7; a++) for (let b = 0; b < 4; b++) {
+      this.blade.localToWorld(tA.set(-1.6 + a * 0.53, 0.03, 0.35 + b * 0.4));
+      if (!fieldAt(tA.x, tA.z)) continue;
+      v += Math.max(0, Math.min(terrainH(tA.x, tA.z) - tA.y, 1.5)) * 0.53 * 0.4;
+    }
+    this.load = this.bladeH > 0.75 ? 0 : v;
+  }
+  /** Orqaga yurish (back-drag): otval do'ngchalarni kesib, chuqurchalarga yoyadi */
+  backDrag(ds, fx, fz, lx, lz) {
+    for (let i = 0; i < 8; i++) {
+      this.blade.localToWorld(tA.set(-1.55 + i * 0.44, 0.03, -0.2));
+      const fld = fieldAt(tA.x, tA.z); if (!fld) continue;
+      const top = terrainH(tA.x, tA.z); if (top <= tA.y + 0.02) continue;
+      const got = fld.remove(tA.x, tA.z, Math.min(top - tA.y, 0.4) * 0.44 * (ds * 1.2 + 0.01), 0.3);
+      if (got > 0) fld.add(tA.x - fx * 0.6, tA.z - fz * 0.6, got, 0.7);
+    }
   }
   updateCockpit(dt) {
     const ck = this.ck, i = this.inp || {}, k = 1 - Math.exp(-12 * dt), A = 0.38;

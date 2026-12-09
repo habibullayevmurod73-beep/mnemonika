@@ -13,6 +13,10 @@ DEPOT.z = roadZ(DEPOT.x);
 export const LOG = { x: 128, z: 0, r: 17 }; LOG.z = roadZ(LOG.x) + 44;
 export const SAW = { x: 212, z: 0, r: 21 }; SAW.z = roadZ(SAW.x) - 36;
 SAW.unload = { x: SAW.x - 2, z: SAW.z + 9, r: 9 };
+/** Qurilish maydoni: qaziladigan tuproq (chuqurligi D), tekislash/yo'l buyurtmalari */
+export const SITE = { x: -45, z: 0, w: 72, D: 2.6, L: 0 }; SITE.z = roadZ(SITE.x) - 60;
+/** Dala: o't bilan qoplangan do'ngliklar va daraxtlar — buldozer bilan surib yo'l ochiladi */
+export const DALA = { x: 37, z: 0, w: 60, d: 46, D: 1.3, L: 0 }; DALA.z = roadZ(DALA.x) - 50;
 function segDist(px, pz, ax, az, bx, bz) { const vx = bx - ax, vz = bz - az, t = clamp(((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz), 0, 1); return Math.hypot(px - ax - vx * t, pz - az - vz * t); }
 export function swampMask(x) { return smooth(70, 95, x) * (1 - smooth(160, 185, x)); }
 export function rainMask(x) { return smooth(-160, -130, x) * (1 - smooth(35, 65, x)); }
@@ -30,7 +34,11 @@ export function padMasks(x, z) {
   const lg = 1 - smooth(LOG.r - 3, LOG.r + 4, Math.hypot(x - LOG.x, z - LOG.z));
   const tr = 1 - smooth(4.5, 8, segDist(x, z, LOG.x, roadZ(LOG.x), LOG.x, LOG.z - LOG.r + 2));
   const sm = 1 - smooth(SAW.r - 3, SAW.r + 8, Math.hypot(x - SAW.x, z - SAW.z));
-  return { q, dp, lg, tr, sm };
+  const ox = Math.max(0, Math.abs(x - SITE.x) - SITE.w / 2), oz = Math.max(0, Math.abs(z - SITE.z) - SITE.w / 2);
+  const st = 1 - smooth(0, 15, Math.hypot(ox, oz)), sh = Math.abs(x - SITE.x) <= SITE.w / 2 && Math.abs(z - SITE.z) <= SITE.w / 2 ? 1 : 0;
+  const ax = Math.max(0, Math.abs(x - DALA.x) - DALA.w / 2), az = Math.max(0, Math.abs(z - DALA.z) - DALA.d / 2);
+  const dl = 1 - smooth(0, 14, Math.hypot(ax, az)), dh = ax === 0 && az === 0 ? 1 : 0;
+  return { q, dp, lg, tr, sm, st, sh, dl, dh };
 }
 export function baseH(x, z) {
   const d = Math.abs(z - roadZ(x));
@@ -44,10 +52,12 @@ export function baseH(x, z) {
   const onRoad = 1 - smooth(ROAD_HW - 1, ROAD_HW + 2, d);
   h += bumpMask(x) * onRoad * 0.3 * Math.sin(x * 0.85) * (0.6 + 0.4 * Math.sin(z * 1.3 + x * 0.2));
   h += onRoad * 0.06 * Math.sin(x * 2.1 + z * 1.7) * Math.sin(x * 0.7);           // mayda notekislik
-  const { q, dp, lg, tr, sm } = padMasks(x, z);
+  const pm = padMasks(x, z), { q, dp, lg, tr, sm } = pm;
   const isl = 1 - smooth(30, 42, Math.hypot(x - LOG.x, z - LOG.z));       // o'rmonli orolcha
   h = lerp(h, Math.max(h, -1.25 + 0.5 * Math.sin(x * 0.31) * Math.cos(z * 0.27)), isl);
   h = lerp(h, 0, Math.max(q, dp, sm));
+  if (pm.st > 0) h = pm.sh ? SITE.L - SITE.D : lerp(h, SITE.L, pm.st);
+  if (pm.dl > 0) h = pm.dh ? DALA.L - DALA.D : lerp(h, DALA.L, pm.dl);
   h = lerp(h, -2.0 + 0.08 * Math.sin(x * 1.7) * Math.sin(z * 1.3), tr * (1 - lg));
   h = lerp(h, -1.45 + 0.05 * Math.sin(x * 0.9 + z * 1.1), lg);
   h += smooth(110, 148, Math.abs(z)) * 22 + smooth(272, 300, Math.abs(x)) * 22;
@@ -56,17 +66,20 @@ export function baseH(x, z) {
 
 /* ---------------- Qum maydoni (qazilsa kamayadi, to'kilsa o'sadi) ---------------- */
 export class SandField {
-  constructor({ cx, cz, w, d, nx, nz, parent = scene, y0 = 0, maxH = 99, hide = -0.08, uvScale = 1 / 3 }) {
+  constructor({ cx, cz, w, d, nx, nz, parent = scene, y0 = 0, maxH = 99, hide = -0.08, uvScale = 1 / 3, mat = MAT.sand, grass = false }) {
     Object.assign(this, { cx, cz, w, d, nx, nz, y0, maxH, hide });
     this.h = new Float32Array(nx * nz);
     this.cw = w / (nx - 1); this.cd = d / (nz - 1); this.area = this.cw * this.cd;
     const geo = new THREE.PlaneGeometry(w, d, nx - 1, nz - 1); geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position, uv = geo.attributes.uv;
     for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + cx) * uvScale, (pos.getZ(i) + cz) * uvScale);
-    this.mesh = new THREE.Mesh(geo, MAT.sand); this.mesh.castShadow = true; this.mesh.receiveShadow = true;
+    this.mesh = new THREE.Mesh(geo, mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true;
     this.mesh.position.set(cx, y0, cz); this.mesh.userData.keep = true; parent.add(this.mesh);
     this.dirty = true; this._vol = 0;
+    if (grass) geo.setAttribute('gw', new THREE.BufferAttribute(new Float32Array(nx * nz).fill(1), 1));
   }
+  /** O'tli maydon: hozirgi sath "tegilmagan" deb yoziladi; keyin o'zgargan joy tuproqqa aylanadi */
+  snapshot() { this.h0 = Float32Array.from(this.h); this.dirty = true; }
   fill(fn) { for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) this.h[j * this.nx + i] = Math.max(0, fn(this.cx + (i - (this.nx - 1) / 2) * this.cw, this.cz + (j - (this.nz - 1) / 2) * this.cd)); this.dirty = true; }
   sample(x, z) {
     const fx = (x - this.cx) / this.cw + (this.nx - 1) / 2, fz = (z - this.cz) / this.cd + (this.nz - 1) / 2;
@@ -105,16 +118,48 @@ export class SandField {
     this.relax(bb); this.dirty = true; return take;
   }
   relax(bb, iters = 6) {
-    let [i0, i1, j0, j1] = bb; const n = this.nx, h = this.h, limX = 0.72 * this.cw, limZ = 0.72 * this.cd;
+    let [i0, i1, j0, j1] = bb; const n = this.nx, h = this.h, limX = 0.72 * this.cw, limZ = 0.72 * this.cd, wm = this.wallL && this.wallL.length ? this.wall : null;
     for (let it = 0; it < iters; it++) {
       i0 = Math.max(0, i0 - 1); j0 = Math.max(0, j0 - 1); i1 = Math.min(this.nx - 1, i1 + 1); j1 = Math.min(this.nz - 1, j1 + 1);
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const a = j * n + i;
-        if (i < this.nx - 1) { const b = a + 1, df = h[a] - h[b]; if (Math.abs(df) > limX) { const m = (Math.abs(df) - limX) * 0.45 * Math.sign(df); h[a] -= m; h[b] += m; } }
-        if (j < this.nz - 1) { const b = a + n, df = h[a] - h[b]; if (Math.abs(df) > limZ) { const m = (Math.abs(df) - limZ) * 0.45 * Math.sign(df); h[a] -= m; h[b] += m; } }
+        if (i < this.nx - 1) { const b = a + 1, df = h[a] - h[b]; if (Math.abs(df) > limX && !(wm && wm[df > 0 ? b : a])) { const m = (Math.abs(df) - limX) * 0.45 * Math.sign(df); h[a] -= m; h[b] += m; } }
+        if (j < this.nz - 1) { const b = a + n, df = h[a] - h[b]; if (Math.abs(df) > limZ && !(wm && wm[df > 0 ? b : a])) { const m = (Math.abs(df) - limZ) * 0.45 * Math.sign(df); h[a] -= m; h[b] += m; } }
       }
     }
   }
+  /** Otval izi: (ex,ez) tig' markazi, f — oldinga yo'nalish; tig'dan b0…b1 oraliqda, W eniga — cutY dan yuqori hamma tuproq olinadi.
+   *  bins — eniga bo'lingan hajmlar (m³) qo'shiladi; jami qaytariladi */
+  scrape(ex, ez, cutY, fx, fz, W, b0, b1, bins) {
+    const lx = fz, lz = -fx, R = Math.hypot(W / 2, Math.max(-b0, b1)) + 0.1;
+    const i0 = Math.max(0, Math.floor((ex - R - this.cx) / this.cw + (this.nx - 1) / 2)), i1 = Math.min(this.nx - 1, Math.ceil((ex + R - this.cx) / this.cw + (this.nx - 1) / 2));
+    const j0 = Math.max(0, Math.floor((ez - R - this.cz) / this.cd + (this.nz - 1) / 2)), j1 = Math.min(this.nz - 1, Math.ceil((ez + R - this.cz) / this.cd + (this.nz - 1) / 2));
+    if (i0 > i1 || j0 > j1) return 0;
+    let tot = 0; const nb = bins.length;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = this.cx + (i - (this.nx - 1) / 2) * this.cw, z = this.cz + (j - (this.nz - 1) / 2) * this.cd, dx = x - ex, dz = z - ez;
+      const a = dx * lx + dz * lz, b = dx * fx + dz * fz; if (Math.abs(a) > W / 2 || b < b0 || b > b1) continue;
+      const k = j * this.nx + i; if (this.h[k] <= 0) continue;
+      const ex2 = terrainH(x, z) - Math.max(cutY, baseH(x, z)); if (ex2 <= 0.004) continue;
+      const take = Math.min(this.h[k], ex2); this.h[k] -= take; const v = take * this.area; tot += v;
+      bins[Math.min(nb - 1, Math.max(0, Math.floor((a + W / 2) / W * nb)))] += v;
+    }
+    if (tot > 0) this.dirty = true;
+    return tot;
+  }
+  /** Otval "devori": belgilangan kataklarga relaks paytida tuproq oqib kirmaydi */
+  setWall(ex, ez, fx, fz, W, b0, b1) {
+    const lx = fz, lz = -fx, R = Math.hypot(W / 2, Math.max(-b0, b1)) + 0.1;
+    const i0 = Math.max(0, Math.floor((ex - R - this.cx) / this.cw + (this.nx - 1) / 2)), i1 = Math.min(this.nx - 1, Math.ceil((ex + R - this.cx) / this.cw + (this.nx - 1) / 2));
+    const j0 = Math.max(0, Math.floor((ez - R - this.cz) / this.cd + (this.nz - 1) / 2)), j1 = Math.min(this.nz - 1, Math.ceil((ez + R - this.cz) / this.cd + (this.nz - 1) / 2));
+    if (i0 > i1 || j0 > j1) return;
+    const wm = this.wall || (this.wall = new Uint8Array(this.nx * this.nz)), L = this.wallL || (this.wallL = []);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const dx = this.cx + (i - (this.nx - 1) / 2) * this.cw - ex, dz = this.cz + (j - (this.nz - 1) / 2) * this.cd - ez, a = dx * lx + dz * lz, b = dx * fx + dz * fz;
+      if (Math.abs(a) <= W / 2 && b >= b0 && b <= b1) { const k = j * this.nx + i; wm[k] = 1; L.push(k); }
+    }
+  }
+  clearWall() { if (!this.wallL) return; for (const k of this.wallL) this.wall[k] = 0; this.wallL.length = 0; }
   volume() { let s = 0; for (let i = 0; i < this.h.length; i++) s += this.h[i]; return s * this.area; }
   scale(k) { for (let i = 0; i < this.h.length; i++) this.h[i] *= k; this.dirty = true; }
   clear() { this.h.fill(0); this.dirty = true; }
@@ -122,6 +167,7 @@ export class SandField {
     if (!this.dirty) return; this.dirty = false;
     const pos = this.mesh.geometry.attributes.position;
     for (let i = 0; i < this.h.length; i++) pos.setY(i, this.h[i] > 0.004 ? this.h[i] : this.hide);
+    if (this.h0) { const gw = this.mesh.geometry.attributes.gw; for (let i = 0; i < this.h.length; i++) { const d = Math.abs(this.h[i] - this.h0[i]); gw.array[i] = d < 0.03 ? 1 : Math.max(0, 1 - (d - 0.03) / 0.09); } gw.needsUpdate = true; }
     pos.needsUpdate = true; this.mesh.geometry.computeVertexNormals();
   }
 }
@@ -132,13 +178,56 @@ quarryF.fill((x, z) => {
 });
 export const QUARRY_VOL0 = quarryF.volume();
 export const depotF = new SandField({ cx: DEPOT.x, cz: DEPOT.z, w: 46, d: 46, nx: 93, nz: 93 });
-export const fields = [quarryF, depotF];
+SITE.L = roadY(SITE.x) + 0.25;
+export const siteF = new SandField({ cx: SITE.x, cz: SITE.z, w: SITE.w, d: SITE.w, nx: 121, nz: 121, y0: SITE.L - SITE.D, mat: MAT.dirt, uvScale: 1 / 2.5 });
+export const SITE_HILLS = [[-18, -14, 3.2, 7], [14, -20, 2.4, 6], [20, 3, 3.2, 7], [-22, 2, 2.2, 5.5], [-6, -2, 1.4, 4.5], [-2, 30, 1.6, 5]];
+/** Soy (drenaj kanali) maydonni g'arbdan sharqqa kesib o'tadi; uchlarida beton quvurlar */
+export const STREAM = { dz: 15, hw: 2.6, bank: 2.2, depth: 1.75, WL: 0 };
+export const streamZ = x => SITE.z + STREAM.dz + 2.6 * Math.sin((x - SITE.x) * 0.11) + 1.2 * Math.sin((x - SITE.x) * 0.31 + 1);
+export function inStream(x, z, m = 0) { return Math.abs(x - SITE.x) < SITE.w / 2 + 2 && Math.abs(z - streamZ(x)) < STREAM.hw + STREAM.bank + m; }
+siteF.fill((x, z) => {
+  let h = SITE.D + 0.12 * Math.sin(x * 0.7) * Math.cos(z * 0.6) + 0.08 * Math.sin(x * 1.9 + z * 1.3);
+  for (const [hx, hz, hh, hr] of SITE_HILLS) { const d = Math.hypot(x - SITE.x - hx, z - SITE.z - hz) / hr; if (d < 1.6) h += hh * Math.exp(-d * d * 1.6); }
+  const rx = x - SITE.x + 30, rz = z - SITE.z + 5; if (rx > 0 && rx < 22) h += 1.3 * Math.exp(-rz * rz / 6) * Math.sin(rx / 22 * Math.PI);   // uzun val
+  // soy o'zani: tubi tekis, qirg'oqlari qiya
+  const sd = Math.abs(z - streamZ(x)), cut = 1 - smooth(STREAM.hw, STREAM.hw + STREAM.bank, sd);
+  if (cut > 0) h = lerp(h, SITE.D - STREAM.depth + 0.1 * Math.sin(x * 1.3), cut);
+  return h;
+});
+DALA.L = roadY(DALA.x) - 0.6;
+/** O't va tuproq aralash material: tegilmagan joy — o't, kesilgan/to'kilgan joy — tuproq */
+const grassDirt = new THREE.MeshStandardMaterial({ map: T.grass, normalMap: T.detailN, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.96 });
+grassDirt.onBeforeCompile = sh => {
+  sh.uniforms.tDirt = { value: T.dirt };
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float gw; varying float vGw;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvGw=gw;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tDirt; varying float vGw;')
+    .replace('#include <map_fragment>', `vec2 tuv=vMapUv; vec3 cG=mix(texture2D(map,tuv).rgb, texture2D(map,tuv*0.23+0.31).rgb, 0.45);
+      vec3 cD=mix(texture2D(tDirt,tuv*0.8).rgb, texture2D(tDirt,tuv*0.21).rgb, 0.35)*vec3(1.08,0.86,0.72);
+      float g=smoothstep(0.15,0.85,vGw+0.25*(texture2D(map,tuv*1.7).g-0.5)); diffuseColor.rgb*=mix(cD,cG,g);`);
+};
+export const dalaF = new SandField({ cx: DALA.x, cz: DALA.z, w: DALA.w, d: DALA.d, nx: 101, nz: 78, y0: DALA.L - DALA.D, mat: grassDirt, uvScale: 1 / 5, grass: true });
+export const DALA_HILLS = [];
+{ const r = mulberry(77); for (let k = 0; k < 15; k++) DALA_HILLS.push([(r() - 0.5) * (DALA.w - 10), (r() - 0.5) * (DALA.d - 10), 0.9 + r() * 1.9, 3.5 + r() * 5]); }
+dalaF.fill((x, z) => {
+  const lx = x - DALA.x, lz = z - DALA.z;
+  let h = DALA.D + 0.35 * Math.sin(lx * 0.21) * Math.cos(lz * 0.17) + 0.15 * Math.sin(lx * 0.7 + lz * 0.5);
+  for (const [hx, hz, hh, hr] of DALA_HILLS) { const d = Math.hypot(lx - hx, lz - hz) / hr; if (d < 1.7) h += hh * Math.exp(-d * d * 1.4); }
+  const e = Math.min(DALA.w / 2 - Math.abs(lx), DALA.d / 2 - Math.abs(lz));        // chetga yaqinlashganda tabiiy sathga silliq o'tish
+  return lerp(DALA.D, h, smooth(0.6, 6, e));
+});
+dalaF.snapshot();
+export const inDala = (x, z, m = 0) => Math.abs(x - DALA.x) < DALA.w / 2 + m && Math.abs(z - DALA.z) < DALA.d / 2 + m;
+export const fields = [quarryF, depotF, siteF, dalaF];
+STREAM.WL = SITE.L - 0.55;
+/** Soy suvining chuqurligi (to'ldirilgan joyda 0) */
+export function waterDepth(x, z) { return inStream(x, z) ? Math.max(0, STREAM.WL - terrainH(x, z)) : 0; }
 export function fieldAt(x, z) { for (const f of fields) if (f.inside(x, z)) return f; return null; }
-export function terrainH(x, z) { return baseH(x, z) + quarryF.sample(x, z) + depotF.sample(x, z); }
+export function terrainH(x, z) { return baseH(x, z) + quarryF.sample(x, z) + depotF.sample(x, z) + siteF.sample(x, z) + dalaF.sample(x, z); }
 export function surface(x, z) {
   const d = Math.abs(z - roadZ(x)), sw = swampMask(x), r = rainMask(x) * G.weather;
   const pad = padMasks(x, z);
-  return { mud: Math.max(sw * (1 - 0.97 * pad.lg) * (1 - 0.45 * pad.tr), r * (d > ROAD_HW ? 0.35 : 0.12)), rain: r, road: d < ROAD_HW, sand: quarryF.sample(x, z) + depotF.sample(x, z) > 0.05, pad };
+  const water = waterDepth(x, z);
+  return { mud: Math.max(sw * (1 - 0.97 * pad.lg) * (1 - 0.45 * pad.tr), r * (d > ROAD_HW ? 0.35 : 0.12), water > 0.05 ? Math.min(1, 0.45 + water * 0.6) : 0), water, rain: r, road: d < ROAD_HW, sand: quarryF.sample(x, z) + depotF.sample(x, z) > 0.05, dirt: siteF.inside(x, z) || dalaF.inside(x, z), pad };
 }
 export const inDepot = (x, z) => (x - DEPOT.x) ** 2 + (z - DEPOT.z) ** 2 < DEPOT.r * DEPOT.r;
 export const inQuarry = (x, z) => x < -168 && Math.abs(z) < 75;
@@ -150,11 +239,11 @@ export const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathU
 export const sky = new Sky(); sky.scale.setScalar(1800); scene.add(sky);
 const su = sky.material.uniforms;
 su.turbidity.value = 3.5; su.rayleigh.value = 1.4; su.mieCoefficient.value = 0.004; su.mieDirectionalG.value = 0.82; su.sunPosition.value.copy(SUN_DIR);
-export const cloudU = { uTime: { value: 0 }, uCover: { value: 0.52 }, uDark: { value: 0 }, uSun: { value: SUN_DIR.clone() } };
+export const cloudU = { uTime: { value: 0 }, uCover: { value: 0.52 }, uDark: { value: 0 }, uSun: { value: SUN_DIR.clone() }, uDay: { value: 1 }, uGold: { value: 0 } };
 export const clouds = new THREE.Mesh(new THREE.SphereGeometry(1500, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.ShaderMaterial({
   uniforms: cloudU, transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
   vertexShader: 'varying vec3 vDir; void main(){ vDir=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-  fragmentShader: `uniform float uTime,uCover,uDark; uniform vec3 uSun; varying vec3 vDir;
+  fragmentShader: `uniform float uTime,uCover,uDark,uDay,uGold; uniform vec3 uSun; varying vec3 vDir;
     float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
     float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
     float fbm(vec2 p){ float v=0.,a=.5; for(int i=0;i<6;i++){ v+=a*noise(p); p=p*2.03+vec2(1.7,9.2); a*=.5; } return v; }
@@ -167,6 +256,8 @@ export const clouds = new THREE.Mesh(new THREE.SphereGeometry(1500, 48, 24, 0, M
       vec3 col=mix(lit, lit*0.62, smoothstep(0.35,0.8,shade));
       col=mix(col, dark*(0.8+0.3*shade), uDark);
       col+=pow(max(dot(d,uSun),0.),12.)*0.35*(1.-uDark);
+      col=mix(col, col*vec3(1.05,0.62,0.42)+vec3(0.12,0.03,0.0), uGold*(1.-uDark));
+      col*=mix(vec3(0.05,0.06,0.09), vec3(1.), uDay);
       float a=c*smoothstep(0.,0.16,d.y)*(0.85+0.15*uDark);
       gl_FragColor=vec4(col,a);
       #include <tonemapping_fragment>
@@ -183,10 +274,33 @@ clouds.renderOrder = -1; scene.add(clouds);
   scene.environment = pm.fromScene(env, 0.02).texture;
   pm.dispose();
 }
-export function updateSky(rainI, t) {
-  su.turbidity.value = lerp(3.5, 12, rainI); su.rayleigh.value = lerp(1.4, 0.6, rainI);
-  cloudU.uTime.value = t; cloudU.uCover.value = lerp(0.52, 0.12, rainI); cloudU.uDark.value = rainI;
-  scene.environmentIntensity = lerp(1, 0.45, rainI);
+/* Yulduzlar (tunda ko'rinadi) */
+const stars = (() => {
+  const n = 1400, p = new Float32Array(n * 3), v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) { do v.set(Math.random() * 2 - 1, Math.random(), Math.random() * 2 - 1); while (v.lengthSq() > 1 || v.y < 0.06); v.normalize().multiplyScalar(1400); p.set([v.x, v.y, v.z], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  const m = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xdfe8ff, size: 1.8, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+  m.renderOrder = -2; m.frustumCulled = false; scene.add(m); return m;
+})();
+const DEG = Math.PI / 180, SUNV = new THREE.Vector3();
+/** Kun vaqti (soat 0–24) bo'yicha quyosh/oy holati. Qaytaradi: day (0 tun … 1 kun), gold (shafaq), el (quyosh balandligi, °) */
+export function dayLight(hour) {
+  const h = ((hour % 24) + 24) % 24;
+  let el, az;
+  if (h >= 5.5 && h <= 19.5) { const f = (h - 5.5) / 14; el = 58 * Math.sin(Math.PI * f) - 4; az = 75 + 190 * f; }
+  else { const f = ((h - 19.5 + 24) % 24) / 10; el = -30 * Math.sin(Math.PI * f) - 4; az = 265 + 190 * f; }
+  const day = smooth(-5, 9, el), gold = smooth(22, 3, el) * smooth(-6, 1, el);
+  SUNV.setFromSphericalCoords(1, (90 - el) * DEG, az * DEG); su.sunPosition.value.copy(SUNV); cloudU.uSun.value.copy(SUNV);
+  // yorug'lik yo'nalishi: kunduzi quyosh (kamida 6°), tunda oy
+  if (day > 0.04) SUN_DIR.setFromSphericalCoords(1, (90 - Math.max(el, 6)) * DEG, az * DEG);
+  else SUN_DIR.setFromSphericalCoords(1, 50 * DEG, (az + 180) * DEG);
+  return { day, gold, el, h };
+}
+export function updateSky(rainI, t, D = { day: 1, gold: 0 }) {
+  su.turbidity.value = lerp(lerp(3.5, 7, D.gold), 12, rainI); su.rayleigh.value = lerp(lerp(1.4, 2.6, D.gold), 0.6, rainI);
+  cloudU.uTime.value = t; cloudU.uCover.value = lerp(0.52, 0.12, rainI); cloudU.uDark.value = rainI; cloudU.uDay.value = D.day; cloudU.uGold.value = D.gold;
+  scene.environmentIntensity = lerp(1, 0.45, rainI) * lerp(0.1, 1, D.day);
+  stars.material.opacity = (1 - smooth(0, 0.5, D.day)) * (1 - rainI) * 0.9; stars.visible = stars.material.opacity > 0.01;
 }
 
 /* ---------------- Relyef (teksturali, aralashtirilgan) ---------------- */
@@ -224,14 +338,14 @@ export function buildTerrain() {
   const A = new Float32Array(n * 4), B = new Float32Array(n * 4), cols = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     const x = pos.getX(i), z = pos.getZ(i), h = baseH(x, z); pos.setY(i, h); uv.setXY(i, x / 5, z / 5);
-    const d = Math.abs(z - roadZ(x)), sw = swampMask(x), { q, dp, lg, tr, sm } = padMasks(x, z);
+    const d = Math.abs(z - roadZ(x)), sw = swampMask(x), pmS = padMasks(x, z), { q, dp, lg, tr, sm } = pmS;
     const slope = Math.hypot(baseH(x + 1, z) - baseH(x - 1, z), baseH(x, z + 1) - baseH(x, z - 1)) / 2;
     const road = (1 - smooth(ROAD_HW - 1.5, ROAD_HW + 1, d)) * (1 - Math.max(q, dp));
     const shoulder = smooth(ROAD_HW + 4, ROAD_HW, d) * 0.35 * (1 - Math.max(q, dp));
     const edge = clamp(smooth(115, 140, Math.abs(z)) + smooth(275, 295, Math.abs(x)) + smooth(0.55, 0.9, slope), 0, 1);
     const mud = sw * (h < -1.6 ? 1 : 0.55 + 0.45 * road) + rainMask(x) * road * 0.25;
     const sandNear = smooth(PILE.r + 5, PILE.r - 1, Math.hypot(x - PILE.x, z - PILE.z)) * q;
-    A[i * 4] = Math.max(road, shoulder, tr * 0.8, sm * 0.55) * (1 - sw * 0.7); A[i * 4 + 1] = Math.max(mud * (1 - lg * 0.5), tr); A[i * 4 + 2] = edge * (1 - Math.max(lg, sm)); A[i * 4 + 3] = Math.max(q * (1 - sandNear), lg * 0.75, sm * 0.5);
+    A[i * 4] = Math.max(road, shoulder, tr * 0.8, sm * 0.55) * (1 - sw * 0.7); A[i * 4 + 1] = Math.max(mud * (1 - lg * 0.5), tr); A[i * 4 + 2] = edge * (1 - Math.max(lg, sm)); A[i * 4 + 3] = Math.max(q * (1 - sandNear), lg * 0.75, sm * 0.5, pmS.st * 0.85);
     B[i * 4] = dp; B[i * 4 + 1] = sandNear; B[i * 4 + 2] = Math.max(rainMask(x), sw * 0.8); B[i * 4 + 3] = 0;
     const v = 0.92 + 0.16 * Math.sin(x * 0.11 + Math.sin(z * 0.07) * 2) * Math.cos(z * 0.13);
     cols[i * 3] = v; cols[i * 3 + 1] = v; cols[i * 3 + 2] = v;
@@ -246,6 +360,24 @@ export function buildTerrain() {
   const wuv = wg.attributes.uv; for (let i = 0; i < wuv.count; i++) wuv.setXY(i, wuv.getX(i) * 22, wuv.getY(i) * 72);
   const wm = new THREE.MeshStandardMaterial({ map: T.water, normalMap: T.waterN, normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.05, metalness: 0.05, transparent: true, opacity: 0.9, envMapIntensity: 1.3 });
   G.water = new THREE.Mesh(wg, wm); G.water.position.set(128, WATER_Y, 0); G.water.receiveShadow = true; scene.add(G.water);
+  // soy suvi: o'zan bo'ylab tasma, oqim yo'nalishida harakatlanadi
+  {
+    const n = 90, pos = [], uv = [], idx = [], L = SITE.w + 6;
+    for (let i = 0; i <= n; i++) { const x = SITE.x - L / 2 + L * i / n, zc = streamZ(x), hw = STREAM.hw + STREAM.bank; for (const k of [-1, 1]) { pos.push(x, STREAM.WL, zc + k * hw); uv.push(x / 6, (zc + k * hw) / 6); } if (i < n) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); sg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); sg.setIndex(idx); sg.computeVertexNormals();
+    const sm = new THREE.MeshStandardMaterial({ color: 0x3d6f74, normalMap: T.waterN.clone(), normalScale: new THREE.Vector2(0.6, 0.6), roughness: 0.14, metalness: 0.05, transparent: true, opacity: 0.8, envMapIntensity: 0.55 });
+    sm.normalMap.wrapS = sm.normalMap.wrapT = THREE.RepeatWrapping; sm.normalMap.needsUpdate = true;
+    sm.depthWrite = false; G.stream = new THREE.Mesh(sg, sm); G.stream.receiveShadow = true; G.stream.renderOrder = 1; scene.add(G.stream);
+    // uchlaridagi beton quvurlar (o'tkazgich) va tosh qoplama
+    const PIPE_M = MAT.concrete.clone(); PIPE_M.side = THREE.DoubleSide;
+    for (const sx of [-1, 1]) {
+      const x = SITE.x + sx * (SITE.w / 2 + 1), zc = streamZ(x), y = STREAM.WL - 0.35;
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 4, 22, 1, true), PIPE_M); pipe.rotation.z = Math.PI / 2; pipe.position.set(x + sx * 1.2, y, zc); pipe.castShadow = true; scene.add(pipe);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.18, 8, 24), MAT.concrete); ring.rotation.y = Math.PI / 2; ring.position.set(x - sx * 0.8, y, zc); scene.add(ring);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.2, 6.5), MAT.concrete); head.position.set(x - sx * 0.8, SITE.L - 0.6, zc); head.castShadow = head.receiveShadow = true; scene.add(head);
+      const dark = new THREE.Mesh(new THREE.CircleGeometry(1.45, 22), new THREE.MeshBasicMaterial({ color: 0x050607 })); dark.rotation.y = sx * Math.PI / 2; dark.position.set(x + sx * 2.6, y, zc); scene.add(dark);
+    }
+  }
   // Botqoq tumani
   G.mist = [];
   const mistMat = new THREE.SpriteMaterial({ map: T.soft, color: 0xc9d2c8, transparent: true, opacity: 0.16, depthWrite: false, fog: true });
@@ -257,6 +389,20 @@ export function buildTerrain() {
 
 /* ---------------- O'simliklar ---------------- */
 export const treeCols = [], buildingCols = [];
+export const TREES = {};
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+/** Daraxtni yiqitish: instanslar yashiriladi, to'qnashuvdan olinadi; yiqilish uchun alohida model qaytariladi */
+export function fellTree(col) {
+  const t = col.tree; if (!t || t.felled) return null; t.felled = true;
+  const i = treeCols.indexOf(col); if (i >= 0) treeCols.splice(i, 1);
+  TREES.trunks.setMatrixAt(t.ti, ZERO); TREES.trunks.instanceMatrix.needsUpdate = true;
+  const g = new THREE.Group(); g.add(new THREE.Mesh(TREES.trunkG, MAT.bark));
+  if (t.pine !== undefined) { TREES.pines.setMatrixAt(t.pine, ZERO); TREES.pines.instanceMatrix.needsUpdate = true; g.add(new THREE.Mesh(TREES.pineG, TREES.pineMat)); }
+  else { TREES.leafs.setMatrixAt(t.leaf, ZERO); TREES.leafs.instanceMatrix.needsUpdate = true; g.add(new THREE.Mesh(TREES.leafG, TREES.leafMat)); }
+  g.children.forEach(m => { m.castShadow = true; });
+  g.position.set(col.x, t.y, col.z); g.rotation.y = t.rot; g.scale.setScalar(t.s); scene.add(g);
+  return { g, s: t.s };
+}
 const windU = { value: 0 };
 G.windU = windU;
 function addWind(mat, amp, onlyTop = true) {
@@ -290,7 +436,7 @@ function aoColor(geo, y0, y1, dark = 0.45) {
 }
 function okSpot(x, z, minRoad = ROAD_HW + 6) {
   const d = Math.abs(z - roadZ(x)); if (d < minRoad) return false;
-  const { q, dp, lg, tr, sm } = padMasks(x, z); if (q > 0.05 || dp > 0.05 || lg > 0.05 || tr > 0.05 || sm > 0.05) return false;
+  const { q, dp, lg, tr, sm, st, dl } = padMasks(x, z); if (q > 0.05 || dp > 0.05 || lg > 0.05 || tr > 0.05 || sm > 0.05 || st > 0.05 || dl > 0.05) return false;
   if (Math.hypot(x - PILE.x, z - PILE.z) < PILE.r + 6) return false;
   return true;
 }
@@ -314,21 +460,25 @@ export function buildVegetation() {
   const trunks = new THREE.InstancedMesh(trunkG, MAT.bark, N), pines = new THREE.InstancedMesh(pineG, pineMat, N), leafs = new THREE.InstancedMesh(leafG, leafMat, N), deads = new THREE.InstancedMesh(deadG, MAT.bark, 80);
   for (const m of [trunks, pines, leafs, deads]) { m.castShadow = true; m.receiveShadow = true; }
   let nt = 0, np = 0, nl = 0, nd = 0;
-  for (let t = 0; t < N * 25 && nt < N; t++) {
-    const near = rnd() < 0.55, fr = t % 9 === 0, fa = rnd() * 6.28, fd = LOG.r + 3 + rnd() * 20;
-    const x = fr ? LOG.x + Math.cos(fa) * fd : -290 + rnd() * 580, z = fr ? LOG.z + Math.sin(fa) * fd : near ? roadZ(x) + (rnd() < 0.5 ? -1 : 1) * (ROAD_HW + 8 + rnd() * 50) : -140 + rnd() * 280;
-    if (!okSpot(x, z, ROAD_HW + 7)) continue;
-    const h = baseH(x, z); if (h < -1.9) continue;
+  const DT = 26;   // dala daraxtlari (birinchi bo'lib joylanadi)
+  for (let t = 0; t < N * 25 + DT && nt < N; t++) {
+    const inD = t < DT, near = rnd() < 0.55, fr = t % 9 === 0, fa = rnd() * 6.28, fd = LOG.r + 3 + rnd() * 20;
+    let x = fr ? LOG.x + Math.cos(fa) * fd : -290 + rnd() * 580, z = fr ? LOG.z + Math.sin(fa) * fd : near ? roadZ(x) + (rnd() < 0.5 ? -1 : 1) * (ROAD_HW + 8 + rnd() * 50) : -140 + rnd() * 280;
+    if (inD) { x = DALA.x + (rnd() - 0.5) * (DALA.w - 6); z = DALA.z + (rnd() - 0.5) * (DALA.d - 6); }
+    else if (!okSpot(x, z, ROAD_HW + 7)) continue;
+    const h = inD ? terrainH(x, z) : baseH(x, z); if (h < -1.9) continue;
     const s = 0.75 + rnd() * 0.75;
     p.set(x, h - 0.15, z); qt.setFromEuler(e.set((rnd() - 0.5) * 0.08, rnd() * 6.28, (rnd() - 0.5) * 0.08)); sc.set(s, s * (0.85 + rnd() * 0.3), s); mtx.compose(p, qt, sc);
     const nearLog = Math.hypot(x - LOG.x, z - LOG.z) < 40;
     if (swampMask(x) > 0.5 && !nearLog) { if (nd < 80 && rnd() < 0.5) { deads.setMatrixAt(nd++, mtx); treeCols.push({ x, z, r: 0.35 * s }); } continue; }
+    const tree = { ti: nt, s, y: h - 0.15, rot: e.y, dala: inD };
     trunks.setMatrixAt(nt++, mtx);
-    if (rnd() < 0.55) { pines.setMatrixAt(np, mtx); pines.setColorAt(np++, col.setHSL(0.3 + rnd() * 0.05, 0.35, 0.55 + rnd() * 0.25)); }
-    else { leafs.setMatrixAt(nl, mtx); leafs.setColorAt(nl++, col.setHSL(0.2 + rnd() * 0.08, 0.5, 0.55 + rnd() * 0.3)); }
-    treeCols.push({ x, z, r: 0.5 * s });
+    if (rnd() < 0.55) { tree.pine = np; pines.setMatrixAt(np, mtx); pines.setColorAt(np++, col.setHSL(0.3 + rnd() * 0.05, 0.35, 0.55 + rnd() * 0.25)); }
+    else { tree.leaf = nl; leafs.setMatrixAt(nl, mtx); leafs.setColorAt(nl++, col.setHSL(0.2 + rnd() * 0.08, 0.5, 0.55 + rnd() * 0.3)); }
+    treeCols.push({ x, z, r: 0.5 * s, tree });
   }
   trunks.count = nt; pines.count = np; leafs.count = nl; deads.count = nd;
+  TREES.trunks = trunks; TREES.pines = pines; TREES.leafs = leafs; TREES.pineG = pineG; TREES.leafG = leafG; TREES.trunkG = trunkG; TREES.pineMat = pineMat; TREES.leafMat = leafMat;
   scene.add(trunks, pines, leafs, deads);
 
   // O't tuplamlari
@@ -466,6 +616,8 @@ export function buildProps() {
   makeSign('OMBOR →', 205, 1, '#2e7d32', '#ffffff');
   makeSign("O'RMON XO'JALIGI ↑", LOG.x - 12, 1, '#1b5e20', '#ffffff');
   makeSign('↓ LESOPILKA', SAW.x - 18, -1, '#6d4c41', '#ffffff');
+  makeSign('↓ QURILISH MAYDONI', SITE.x - 14, -1, '#e65100', '#ffffff');
+  makeSign("↓ DALA (YO'L OCHISH)", DALA.x - 10, -1, '#33691e', '#ffffff');
   buildTimberSites();
 
   // Yo'l ustunchalari

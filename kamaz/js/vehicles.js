@@ -1,6 +1,7 @@
 /* Texnika: Kamaz (samosval), Ekskavator, Avtokran — batafsil modellar va fizika */
 import { THREE, G, T, MAT, scene, clamp, lerp, box, rbox, cyl, mesh, sideProfile, makeTire, makeWheel, Hyd } from './core.js';
-import { terrainH, baseH, surface, SandField } from './world.js';
+import { terrainH, baseH, surface, SandField, STREAM } from './world.js';
+const STREAM_WL = () => STREAM.WL;
 import { emit, puff, addMark, COL } from './fx.js';
 import { IM, gauge, steeringWheel, lever, pedal, wiper, screen, freeze } from './cockpit.js';
 
@@ -109,9 +110,11 @@ export class Vehicle {
   }
   place(dt, snap) {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), lx = fz, lz = -fx;
-    const hf = terrainH(this.x + fx * this.halfL, this.z + fz * this.halfL), hb = terrainH(this.x - fx * this.halfL, this.z - fz * this.halfL);
-    const hl = terrainH(this.x + lx * this.halfW, this.z + lz * this.halfW), hr = terrainH(this.x - lx * this.halfW, this.z - lz * this.halfW);
-    const tp = Math.atan2(hf - hb, 2 * this.halfL), tr = Math.atan2(hl - hr, 2 * this.halfW);
+    const cL = this.contactL || this.halfL;   // tayanch uzunligi (gusenitsa yerga tegadigan qism)
+    const hf = terrainH(this.x + fx * cL, this.z + fz * cL), hb = terrainH(this.x - fx * cL, this.z - fz * cL);
+    const cW = this.contactW || this.halfW;
+    const hl = terrainH(this.x + lx * cW, this.z + lz * cW), hr = terrainH(this.x - lx * cW, this.z - lz * cW);
+    const tp = Math.atan2(hf - hb, 2 * cL), tr = Math.atan2(hl - hr, 2 * cW);
     const k = snap ? 1 : 1 - Math.exp(-10 * dt);
     this.pitch = lerp(this.pitch, tp, k); this.roll = lerp(this.roll, tr, k);
     const ty = Math.max((hf + hb + hl + hr) / 4, terrainH(this.x, this.z) - 0.3);
@@ -174,6 +177,20 @@ export class Vehicle {
   }
 }
 
+/** Soy suviga kirgan texnika: chuqurlikka qarab sekinlashadi va botadi; ~1 m dan chuqurda qolib ketadi (tros bilan tortish kerak).
+ *  Qaytaradi: tezlik ko'paytuvchisi (1 — suv yo'q) */
+export function waterDrag(v, s, dt, towed) {
+  const w = s.water || 0; v.water = w;
+  if (w < 0.18) return 1;
+  const deep = clamp((w - 0.35) / 0.7, 0, 1);
+  if (!towed) v.sink = Math.min(1, v.sink + dt * 0.45 * deep);
+  const sp = Math.hypot(v.vx || 0, v.vz || 0), fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+  if ((sp > 0.3 || v.thr > 0.3) && Math.random() < 0.7) for (const sd of [-1, 1]) {
+    const x = v.x + fx * v.halfL * 0.9 + fz * sd * v.halfW, z = v.z + fz * v.halfL * 0.9 - fx * sd * v.halfW;
+    emit(x, STREAM_WL() + 0.05, z, fz * sd * (1 + sp) + fx * sp * 0.6 + (Math.random() - 0.5), 1.2 + Math.random() * 2 + v.thr, -fx * sd * (1 + sp) + fz * sp * 0.6 + (Math.random() - 0.5), COL.water, 1.1, 1);
+  }
+  return towed ? 1 : 1 - 0.94 * deep;
+}
 export function driveWheeled(v, dt, inp, P) {
   const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), lx = fz, lz = -fx;
   let vf = v.vx * fx + v.vz * fz, vl = v.vx * lx + v.vz * lz;
@@ -185,6 +202,7 @@ export function driveWheeled(v, dt, inp, P) {
     const power = P.power * P.baseMass / P.mass;
     if (thr > 0) acc = thr * (vf < -0.3 ? 12 : power); else acc = thr * (vf > 0.3 ? 12 : power * 0.5);
   }
+  const wMul = waterDrag(v, s, dt, (v.towSpd || 0) > 0.2); acc *= wMul;
   // chuqur botgan: g'ildiraklar joyida aylanadi, loy sachraydi
   if (v.sink > 0.88 && s.mud > 0.3 && !s.road) { acc *= 0.3; if (thr && Math.random() < 0.6) for (const sd of [-1, 1]) emit(v.x - fx * v.halfL * 0.6 + lx * sd * v.halfW, v.y + 0.1, v.z - fz * v.halfL * 0.6 + lz * sd * v.halfW, -fx * thr * 3 + (Math.random() - 0.5), 2 + Math.random() * 2.5, -fz * thr * 3 + (Math.random() - 0.5), COL.mud, 1.2, 1); }
   const hf = terrainH(v.x + fx * v.halfL, v.z + fz * v.halfL), hb = terrainH(v.x - fx * v.halfL, v.z - fz * v.halfL);
@@ -192,7 +210,7 @@ export function driveWheeled(v, dt, inp, P) {
   acc -= (0.02 + 0.02 * s.mud) * vf * Math.abs(vf);
   vf += acc * dt;
   const mudRes = s.mud * (1.6 + 6 * v.sink) * P.mudLoad / (1 + 0.4 * P.tire);
-  const fric = 0.3 + mudRes + (brake ? 12 : 0) + (thr ? 0 : 0.5) + (s.sand ? 0.8 : 0);
+  const fric = 0.3 + mudRes + (brake ? 12 : 0) + (thr ? 0 : 0.5) + (s.sand ? 0.8 : 0) + 7 * (1 - wMul);
   const dv = fric * dt; vf = Math.abs(vf) <= dv ? 0 : vf - Math.sign(vf) * dv;
   const grip = 9 * (1 - 0.62 * s.rain) * (1 - 0.45 * s.mud) * (1 + 0.15 * P.tire);
   vl *= Math.exp(-grip * dt);
@@ -576,7 +594,9 @@ export class Excavator extends Vehicle {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const hf = terrainH(this.x + fx * this.halfL, this.z + fz * this.halfL), hb = terrainH(this.x - fx * this.halfL, this.z - fz * this.halfL);
     const slope = (hf - hb) / (2 * this.halfL);
-    this.spd = lerp(this.spd, thr * 3.5 * (1 - 0.5 * s.mud) * (1 - clamp(slope * Math.sign(thr), 0, 0.6)), 1 - Math.exp(-3 * dt));
+    const towed = (this.towSpd || 0) > 0.2; this.towSpd = 0;
+    const wMul = waterDrag(this, s, dt, towed); if (wMul === 1) this.sink = Math.max(0, this.sink - dt * 0.6);
+    this.spd = lerp(this.spd, thr * 3.5 * (1 - 0.5 * s.mud) * (1 - clamp(slope * Math.sign(thr), 0, 0.6)) * wMul * (1 - 0.5 * this.sink), 1 - Math.exp(-3 * dt));
     const yr = -turn * 0.75;
     this.yaw += yr * dt;
     this.vx = fx * this.spd; this.vz = fz * this.spd; this.x += this.vx * dt; this.z += this.vz * dt;

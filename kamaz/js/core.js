@@ -239,6 +239,7 @@ export const MAT = {
   red: Sd({ color: 0xc62828, roughness: 0.45, metalness: 0.2 }),
   track: Sd({ color: 0xffffff, map: T.track, normalMap: T.trackN, roughness: 0.75, metalness: 0.6 }),
   sand: Sd({ color: 0xffffff, map: T.sand, normalMap: T.sandN, roughness: 0.96, metalness: 0 }),
+  dirt: Sd({ color: 0xa8714a, map: T.sand, normalMap: T.sandN, roughness: 0.98, metalness: 0 }),
   stone: Sd({ color: 0xc8c8c8, map: T.rock, normalMap: T.detailN, roughness: 0.82, metalness: 0.02 }),
   bark: Sd({ color: 0xffffff, map: T.bark, roughness: 0.95 }),
   wood: Sd({ color: 0x7a5a3a, roughness: 0.9, map: T.bark }),
