@@ -1,10 +1,10 @@
 /* Yuk Tashuvchi 3D — offline ishlash uchun service worker.
    Yangi versiya chiqarganda VERSION ni o'zgartiring. */
-const VERSION = 'yuk3d-v3.3';
+const VERSION = 'yuk3d-v3.4';
 const THREE_URL = 'https://unpkg.com/three@0.170.0/';
 const APP = [
   './', './index.html', './manifest.webmanifest',
-  './js/core.js', './js/world.js', './js/fx.js', './js/cockpit.js', './js/vehicles.js', './js/vehicles2.js', './js/timber.js', './js/site.js', './js/crusher.js', './js/vehicles3.js', './js/scenery.js', './js/main.js',
+  './js/core.js', './js/world.js', './js/fx.js', './js/cockpit.js', './js/vehicles.js', './js/vehicles2.js', './js/timber.js', './js/site.js', './js/crusher.js', './js/vehicles3.js', './js/scenery.js', './js/water.js', './js/main.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png',
   THREE_URL + 'build/three.module.js',
   THREE_URL + 'examples/jsm/objects/Sky.js',

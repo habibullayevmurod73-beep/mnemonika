@@ -1,8 +1,8 @@
 /* Yangi texnika: Frontal yuklagich (sharnirli rama, katta cho'mich), Traktor (dala, tortish), Avtopogruzchik (vilkali yuklagich) */
 import { THREE, MAT, clamp, lerp, box, rbox, cyl, mesh, sideProfile, makeWheel, Hyd } from './core.js';
-import { terrainH, baseH } from './world.js';
+import { terrainH, baseH, SandField } from './world.js';
 import { puff, COL } from './fx.js';
-import { Vehicle, driveWheeled, opCab, anchor, lamp, fender, runWipers } from './vehicles.js';
+import { Vehicle, driveWheeled, opCab, anchor, lamp, fender, runWipers, SAND_DENS } from './vehicles.js';
 import { wiper, freeze } from './cockpit.js';
 
 const tA = new THREE.Vector3();
@@ -244,4 +244,115 @@ export class Forklift extends Vehicle {
     smoke(this, 0.6);
   }
   updateVisual() { this.hyd.update(); for (const w of this.steerWheels) w.outer.rotation.y = -this.steer; }
+}
+
+/* ======================= SHARNIRLI SAMOSVAL (ADT 6x6) =======================
+   Old qism: dvigatel, kabina, old ko'prik. Sharnir orqali orqa qism: ikki ko'prikli balansir aravacha va ag'dariladigan kuzov.
+   Kuzov API'si Kamaz bilan bir xil (bed, bedF, bedA, sand, addSandLocal) — ekskavator va yuklagich unga ham ortadi. */
+export class ArticulatedHauler extends Vehicle {
+  constructor() {
+    super({ name: 'Samosval', icon: '🚚', halfL: 4.9, halfW: 1.45, camH: 4.4, camD: 20,
+      circles: [{ z: 3.6, r: 1.6 }, { z: 1.2, r: 1.6 }, { z: -1.3, r: 1.6 }, { z: -3.7, r: 1.6 }],
+      markPts: [{ x: 1.3, z: 3.6, w: 0.7 }, { x: -1.3, z: 3.6, w: 0.7 }, { x: 1.3, z: -1.6, w: 0.7 }, { x: -1.3, z: -1.6, w: 0.7 }, { x: 1.3, z: -3.5, w: 0.7 }, { x: -1.3, z: -3.5, w: 0.7 }] });
+    this.massT = 24; this.pull = 30; this.bedHW = 1.75; this.sand = 0; this.fuel = 100; this.bedA = 0; this.art = 0; this.stoneShake = 0;
+    this.lastR = { vf: 0, yawRate: 0, s: { mud: 0, rain: 0 } };
+    const g = this.group, Y = MAT.yellow, YD = MAT.yellowDark;
+    this.blob(3.6, 11);
+    // ---- orqa rama
+    rbox(g, [1.0, 0.55, 5.2], [0, 1.15, -2.3], MAT.chassis, 0.05);
+    for (const z of [-1.6, -3.5]) { cyl(g, 0.2, 0.2, 2.2, [0, 0.95, z], MAT.steelDark, [0, 0, Math.PI / 2], 12); }
+    for (const sd of [-1, 1]) {
+      rbox(g, [0.22, 0.4, 2.4], [sd * 0.62, 0.95, -2.55], MAT.steelDark, 0.04);          // balansir
+      cyl(g, 0.22, 0.22, 0.3, [sd * 0.62, 1.05, -2.55], MAT.chassis, [0, 0, Math.PI / 2], 14);
+      box(g, [0.7, 0.06, 1.0], [sd * 1.3, 2.05, -1.6], YD, false); box(g, [0.7, 0.06, 1.0], [sd * 1.3, 2.05, -3.5], YD, false);
+      lamp(g, MAT.redLamp, [0.16, 0.12, 0.03], [sd * 0.75, 1.25, -4.92]); lamp(g, MAT.amber, [0.12, 0.12, 0.03], [sd * 0.55, 1.25, -4.92]);
+    }
+    rbox(g, [1.6, 0.6, 0.7], [0, 1.25, 0.15], MAT.chassis, 0.05);       // sharnir bloki
+    cyl(g, 0.16, 0.16, 0.9, [0, 1.25, 0.6], MAT.steel, [0, 0, 0], 12);
+    freeze(g);
+    // ---- kuzov (orqa sharnir atrofida ko'tariladi)
+    const bed = this.bed = new THREE.Group(); bed.position.set(0, 1.95, -4.75); g.add(bed);
+    const BW = 2.9, BL = 5.0;
+    // pol: orqada ko'tarilgan "dumli" shakl, oldi tik devor
+    mesh(bed, sideProfile([[-0.05, 0.0], [0.05, 0.55], [0.6, 0.18], [BL, 0.18], [BL + 0.1, 0.0], [0.6, -0.05]], BW, 0.03), YD);
+    for (const sd of [-1, 1]) {
+      const wall = mesh(bed, sideProfile([[0.05, 0.4], [0.35, 1.75], [BL + 0.05, 1.85], [BL + 0.05, 0.1], [0.5, 0.1]], 0.1, 0.02), Y, [sd * (BW / 2 + 0.02), 0, 0]);
+      wall.rotation.z = -sd * 0.08;
+      rbox(bed, [0.2, 0.16, BL - 0.2], [sd * (BW / 2 + 0.15), 1.86, BL / 2 + 0.15], Y, 0.05);
+      for (let i = 0; i < 4; i++) box(bed, [0.08, 1.5, 0.14], [sd * (BW / 2 + 0.13), 1.0, 0.9 + i * 1.2], YD, false);
+    }
+    box(bed, [BW + 0.3, 2.05, 0.14], [0, 1.0, BL + 0.05], Y);                                     // old devor
+    const can = box(bed, [BW + 0.3, 0.1, 1.1], [0, 2.05, BL + 0.55], Y); can.rotation.x = 0.06;   // kabina ustidagi soyabon
+    for (let i = 0; i < 3; i++) box(bed, [BW + 0.1, 0.12, 0.1], [0, 0.5 + i * 0.55, BL + 0.15], YD, false);
+    freeze(bed);
+    this.bedF = new SandField({ cx: 0, cz: 2.45, w: 2.7, d: 4.6, nx: 15, nz: 24, parent: bed, y0: 0.18, maxH: 1.9, hide: -0.07, uvScale: 0.6 });
+    this.dumpHyd = new Hyd(g, anchor(g, [0, 1.25, -0.6]), anchor(bed, [0, 0.0, 3.9]), 0.17, 0.11, 0.7);
+    this.dumpHyd2 = new Hyd(g, anchor(g, [0, 1.25, -0.6]), anchor(bed, [0, 0.0, 3.9]), 0.12, 0.07, 0.7);
+    // ---- old qism (sharnir atrofida buriladi)
+    const fr = this.fr = new THREE.Group(); fr.position.set(0, 0, 0.55); g.add(fr);
+    rbox(fr, [1.1, 0.6, 3.9], [0, 1.2, 2.3], MAT.chassis, 0.05);
+    // dvigatel kapoti: oldga pasayadi
+    mesh(fr, sideProfile([[2.2, 1.45], [2.2, 2.55], [3.8, 2.5], [4.75, 2.25], [4.8, 1.45]], 2.25, 0.08), Y);
+    rbox(fr, [2.0, 0.75, 0.12], [0, 1.85, 4.82], MAT.black, 0.03);
+    for (let i = 0; i < 6; i++) box(fr, [1.8, 0.04, 0.04], [0, 1.55 + i * 0.12, 4.88], MAT.steelDark, false);
+    rbox(fr, [2.5, 0.35, 0.3], [0, 1.1, 5.0], YD, 0.05);                                         // bamper
+    for (const sd of [-1, 1]) {
+      lamp(fr, MAT.lamp, [0.32, 0.18, 0.05], [sd * 0.78, 2.28, 4.82]); lamp(fr, MAT.amber, [0.14, 0.1, 0.04], [sd * 1.08, 2.0, 4.85]);
+      fender(fr, 1.12, 0.85, [sd * 1.3, 1.0, 3.05]); box(fr, [0.85, 0.06, 1.3], [sd * 1.3, 2.12, 3.05], YD, false);
+      for (let i = 0; i < 6; i++) box(fr, [0.03, 0.4, 0.06], [sd * 1.14, 2.0, 2.6 + i * 0.25], MAT.black, false);  // havo kirish
+    }
+    // kabina
+    opCab(fr, { x0: -0.85, x1: 0.85, y0: 2.05, y1: 3.85, z0: 0.55, z1: 2.15, sill: 2.75, body: Y });
+    rbox(fr, [1.85, 0.12, 1.75], [0, 3.9, 1.35], Y, 0.04);
+    for (const sd of [-1, 1]) { lamp(fr, MAT.lamp, [0.2, 0.12, 0.05], [sd * 0.6, 3.85, 2.2]); cyl(fr, 0.03, 0.03, 0.5, [sd * 1.1, 3.0, 2.2], MAT.black, [0, 0, 0], 6, false); box(fr, [0.06, 0.38, 0.22], [sd * 1.15, 3.1, 2.3], MAT.black, false); }
+    cyl(fr, 0.07, 0.09, 0.16, [0.5, 4.02, 1.0], MAT.amber, [0, 0, 0], 12, false);
+    for (let i = 0; i < 4; i++) box(fr, [0.55, 0.04, 0.14], [-1.12, 0.6 + i * 0.38, 1.9], MAT.steel, false);   // narvon
+    rbox(fr, [0.5, 0.13, 0.48], [0, 2.45, 1.3], MAT.seat, 0.05, false); rbox(fr, [0.5, 0.6, 0.12], [0, 2.78, 1.05], MAT.seat, 0.05, false);
+    cyl(fr, 0.19, 0.19, 0.03, [0, 2.85, 1.8], MAT.black, [1.0, 0, 0], 16, false);
+    cyl(fr, 0.1, 0.1, 1.3, [0.95, 3.0, 2.4], MAT.steelDark, [0, 0, 0], 12);
+    this.exhaust = anchor(fr, [0.95, 3.68, 2.4]);
+    this.wipers = [{ arm: wiper(fr, [0.0, 2.85, 2.13], 0.8, 0), rest: -0.1, dir: 1, sweep: -1.4 }]; this.wst = { ph: 0 };
+    freeze(fr);
+    // g'ildiraklar: old (sharnirda), orqa ikki ko'prik
+    this.front = [];
+    for (const sd of [-1, 1]) {
+      const wf = makeWheel(0.98, 0.78, { side: sd, rimMat: MAT.yellowDark, nuts: 12 }); this.addWheel(wf, sd * 1.3, 0.98, 3.6, false); this.front.push(wf);
+      this.addWheel(makeWheel(0.98, 0.78, { side: sd, rimMat: MAT.yellowDark, nuts: 12 }), sd * 1.3, 0.98, -1.6, false);
+      this.addWheel(makeWheel(0.98, 0.78, { side: sd, rimMat: MAT.yellowDark, nuts: 12 }), sd * 1.3, 0.98, -3.5, false);
+    }
+    this.head = new THREE.SpotLight(0xfff0d0, 0, 70, 0.55, 0.6, 1.2); this.head.position.set(0, 2.2, 4.9);
+    this.head.target.position.set(0, 0.2, 22); fr.add(this.head, this.head.target);
+  }
+  applyArt() {
+    this.fr.rotation.y = this.art;
+    const c = Math.cos(this.art), s = Math.sin(this.art), pz = 0.55;
+    for (const w of this.front) { const bx = w.base.x, bz = w.base.z - pz; w.outer.position.x = bx * c + bz * s; w.outer.position.z = -bx * s + bz * c + pz; w.outer.rotation.y = this.art; }
+  }
+  cabView() { return { frame: this.fr, pos: [0, 3.25, 1.3], pitch: -0.12 }; }
+  cap() { return 22; }
+  stones() { return []; }
+  loadT() { return this.sand; }
+  addSandLocal(lx, lz, vol) { const over = this.bedF.add(lx, lz + 0.25, vol, 0.85); this.sand += (vol - over) * SAND_DENS; return over; }
+  syncSand() {
+    const v = this.sand / SAND_DENS, cur = this.bedF.volume();
+    if (v < 0.005) { this.sand = 0; this.bedF.clear(); return; }
+    if (cur > 1e-3) this.bedF.scale(v / cur); else this.bedF.add(0, 2.6, v, 1.3);
+  }
+  update(dt, inp) {
+    this.inp = inp; this._dt = dt;
+    const load = this.loadT(), cap = this.cap();
+    this.lastR = driveWheeled(this, dt, inp, { power: 16, baseMass: 14, mass: 14 + load, wb: 5.0, tire: 2.4, mudLoad: 0.45 + 0.4 * load / cap, loadRatio: load / cap, canDrive: this.fuel > 0 });
+    if (inp && inp.y) this.fuel = Math.max(0, this.fuel - Math.abs(inp.y) * dt * (0.2 + 0.012 * load));
+    this.art = lerp(this.art, this.steer * 1.1, 1 - Math.exp(-6 * dt)); this.applyArt();
+    this.place(dt);
+    this.arm = 0;
+    if (inp) {
+      if (inp.dumpUp) this.bedA = Math.min(1.0, this.bedA + dt * 0.38);
+      if (inp.dumpDown) this.bedA = Math.max(0, this.bedA - dt * 0.55);
+      this.arm = (inp.dumpUp || inp.dumpDown) ? 1 : 0;
+    }
+    this.bed.rotation.x = -this.bedA;
+    smoke(this, this.arm ? 1.5 : 1);
+  }
+  updateVisual() { this.bedF.update(); this.dumpHyd.update(); this.dumpHyd2.update(); runWipers(this.wipers, this.wst, this._dt || 1 / 60, 2.4); }
 }

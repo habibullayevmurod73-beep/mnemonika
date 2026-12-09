@@ -1,7 +1,6 @@
 /* Texnika: Kamaz (samosval), Ekskavator, Avtokran — batafsil modellar va fizika */
 import { THREE, G, T, MAT, scene, clamp, lerp, box, rbox, cyl, mesh, sideProfile, makeTire, makeWheel, Hyd } from './core.js';
-import { terrainH, baseH, surface, SandField, STREAM } from './world.js';
-const STREAM_WL = () => STREAM.WL;
+import { terrainH, baseH, surface, SandField, STREAM, waterLevel } from './world.js';
 import { emit, puff, addMark, COL } from './fx.js';
 import { IM, gauge, steeringWheel, lever, pedal, wiper, screen, freeze } from './cockpit.js';
 
@@ -187,7 +186,7 @@ export function waterDrag(v, s, dt, towed) {
   const sp = Math.hypot(v.vx || 0, v.vz || 0), fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
   if ((sp > 0.3 || v.thr > 0.3) && Math.random() < 0.7) for (const sd of [-1, 1]) {
     const x = v.x + fx * v.halfL * 0.9 + fz * sd * v.halfW, z = v.z + fz * v.halfL * 0.9 - fx * sd * v.halfW;
-    emit(x, STREAM_WL() + 0.05, z, fz * sd * (1 + sp) + fx * sp * 0.6 + (Math.random() - 0.5), 1.2 + Math.random() * 2 + v.thr, -fx * sd * (1 + sp) + fz * sp * 0.6 + (Math.random() - 0.5), COL.water, 1.1, 1);
+    emit(x, waterLevel(x, z) + 0.05, z, fz * sd * (1 + sp) + fx * sp * 0.6 + (Math.random() - 0.5), 1.2 + Math.random() * 2 + v.thr, -fx * sd * (1 + sp) + fz * sp * 0.6 + (Math.random() - 0.5), COL.water, 1.1, 1);
   }
   return towed ? 1 : 1 - 0.94 * deep;
 }

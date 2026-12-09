@@ -220,7 +220,10 @@ export const inDala = (x, z, m = 0) => Math.abs(x - DALA.x) < DALA.w / 2 + m && 
 export const fields = [quarryF, depotF, siteF, dalaF];
 STREAM.WL = SITE.L - 0.55;
 /** Soy suvining chuqurligi (to'ldirilgan joyda 0) */
-export function waterDepth(x, z) { return inStream(x, z) ? Math.max(0, STREAM.WL - terrainH(x, z)) : 0; }
+/** Jonli suv (water.js) ulanadi: chuqurlik va sath shu yerdan so'raladi */
+export const WATER = { depth: null, level: null };
+export function waterDepth(x, z) { if (WATER.depth) return WATER.depth(x, z); return inStream(x, z) ? Math.max(0, STREAM.WL - terrainH(x, z)) : 0; }
+export function waterLevel(x, z) { return WATER.level ? WATER.level(x, z) : STREAM.WL; }
 export function fieldAt(x, z) { for (const f of fields) if (f.inside(x, z)) return f; return null; }
 export function terrainH(x, z) { return baseH(x, z) + quarryF.sample(x, z) + depotF.sample(x, z) + siteF.sample(x, z) + dalaF.sample(x, z); }
 export function surface(x, z) {

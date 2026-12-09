@@ -142,17 +142,18 @@
 { "imports": {
   "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
   "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
-  "./js/core.js": "./js/core.js?v=33",
-  "./js/world.js": "./js/world.js?v=33",
-  "./js/fx.js": "./js/fx.js?v=33",
-  "./js/cockpit.js": "./js/cockpit.js?v=33",
-  "./js/vehicles.js": "./js/vehicles.js?v=33",
-  "./js/vehicles2.js": "./js/vehicles2.js?v=33",
-  "./js/timber.js": "./js/timber.js?v=33",
-  "./js/site.js": "./js/site.js?v=33",
-  "./js/crusher.js": "./js/crusher.js?v=33",
-  "./js/vehicles3.js": "./js/vehicles3.js?v=33",
-  "./js/scenery.js": "./js/scenery.js?v=33"
+  "./js/core.js": "./js/core.js?v=34",
+  "./js/world.js": "./js/world.js?v=34",
+  "./js/fx.js": "./js/fx.js?v=34",
+  "./js/cockpit.js": "./js/cockpit.js?v=34",
+  "./js/vehicles.js": "./js/vehicles.js?v=34",
+  "./js/vehicles2.js": "./js/vehicles2.js?v=34",
+  "./js/timber.js": "./js/timber.js?v=34",
+  "./js/site.js": "./js/site.js?v=34",
+  "./js/crusher.js": "./js/crusher.js?v=34",
+  "./js/vehicles3.js": "./js/vehicles3.js?v=34",
+  "./js/scenery.js": "./js/scenery.js?v=34",
+  "./js/water.js": "./js/water.js?v=34"
 } }
 </script>
 </head>
@@ -171,6 +172,7 @@
   <button class="vbtn" data-v="6" title="Frontal yuklagich (7)">🪣<span> Yuklagich</span><small>7</small></button>
   <button class="vbtn" data-v="7" title="Traktor (8)">🌾<span> Traktor</span><small>8</small></button>
   <button class="vbtn" data-v="8" title="Avtopogruzchik (9)">📦<span> Pogruzchik</span><small>9</small></button>
+  <button class="vbtn" data-v="9" title="Sharnirli samosval (0)">🚚<span> Samosval</span><small>0</small></button>
   <button class="vbtn" id="camBtn" title="Kamera (V)">🎥</button>
   <button class="vbtn" id="garBtn" title="Garaj va sozlamalar (G)">🔧</button>
   <button class="vbtn" id="sndBtn" title="Ovoz (M)">🔊</button>
@@ -205,7 +207,7 @@
     <h1>🚛 YUK TASHUVCHI 3D</h1>
     <p>Karyerda <b>ekskavator</b> bilan qum qazing, <b>kran</b> bilan tosh bloklarni ko'taring va hammasini <b>Kamaz</b>ga orting. Keyin Kamazni o'zingiz haydab, <b>yomg'irli sirpanchiq yo'l</b>, <b>chuqurlar</b> va <b>botqoqlik</b>dan o'tkazib omborga yetkazing.</p>
     <ul>
-      <li>⭐ Har bir reys yulduzlar bilan baholanadi: tez va yuk to'kmasdan yetkazing</li><li>⚡ Shoshilinch buyurtmalar — muddatida bajarsangiz katta mukofot</li><li>To'qqizta texnikani o'zingiz boshqarasiz: <b>1</b> Kamaz, <b>2</b> Ekskavator, <b>3</b> Kran, <b>4</b> Buldozer, <b>5</b> Lesovoz, <b>6</b> Yog'och krani, <b>7</b> Frontal yuklagich, <b>8</b> Traktor, <b>9</b> Avtopogruzchik</li>
+      <li>⭐ Har bir reys yulduzlar bilan baholanadi: tez va yuk to'kmasdan yetkazing</li><li>⚡ Shoshilinch buyurtmalar — muddatida bajarsangiz katta mukofot</li><li>O'nta texnikani o'zingiz boshqarasiz: <b>1</b> Kamaz, <b>2</b> Ekskavator, <b>3</b> Kran, <b>4</b> Buldozer, <b>5</b> Lesovoz, <b>6</b> Yog'och krani, <b>7</b> Frontal yuklagich, <b>8</b> Traktor, <b>9</b> Avtopogruzchik, <b>0</b> Sharnirli samosval</li>
       <li>🪵 O'rmonda yog'och krani changak bilan xodalarni lesovozga ortadi — lesopilkaga eltib soting</li>
       <li>🏗️ <b>Qurilish maydoni</b>: tuproqni surib yo'l, tekis maydon, platforma quring, kotlovan qazing — nivelir nuqtalari yashil bo'lsa, buyurtma tayyor</li>
       <li>🌲 Buldozer daraxtlarni yiqitadi (xoda bo'ladi), xarsangtoshlarni suradi</li>
@@ -250,6 +252,6 @@
   document.addEventListener('click', function (e) { if (e.target && e.target.id === 'startBtn') chk(6000); });
 })();
 </script>
-<script type="module" src="js/main.js?v=33"></script>
+<script type="module" src="js/main.js?v=34"></script>
 </body>
 </html>
