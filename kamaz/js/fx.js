@@ -1,8 +1,8 @@
 /* Effektlar: qum/loy zarrachalari, chang va tutun, yomg'ir, g'ildirak izlari */
-import { THREE, Q, T, MAT, scene, camera } from './core.js';
-import { terrainH } from './world.js';
+import { THREE, Q, T, MAT, scene, camera, clamp } from './core.js';
+import { terrainH, land } from './world.js';
 
-export const COL = { sand: [0.86, 0.71, 0.45], mud: [0.27, 0.2, 0.12], water: [0.6, 0.66, 0.66], smoke: [0.18, 0.18, 0.18], dust: [0.62, 0.53, 0.4], stone: [0.55, 0.55, 0.55], dirt: [0.42, 0.27, 0.16], splash: [0.75, 0.8, 0.85] };
+export const COL = { sand: [0.86, 0.71, 0.45], mud: [0.27, 0.2, 0.12], water: [0.6, 0.66, 0.66], smoke: [0.18, 0.18, 0.18], dust: [0.62, 0.53, 0.4], stone: [0.55, 0.55, 0.55], dirt: [0.42, 0.27, 0.16], splash: [0.75, 0.8, 0.85], snow: [0.93, 0.95, 0.99] };
 
 class Particles {
   constructor(n, size, map, opacity, blending = THREE.NormalBlending) {
@@ -13,6 +13,8 @@ class Particles {
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
     this.mat = new THREE.PointsMaterial({ size, map, vertexColors: true, transparent: true, opacity, depthWrite: false, alphaTest: map === T.dot ? 0.3 : 0, blending });
+    // har bir zarracha o'z o'lchamida: mayda qumdan yirik kesakkacha
+    { const a = new Float32Array(n); for (let i = 0; i < n; i++) { const r = Math.random(); a[i] = map === T.dot ? 0.35 + 0.5 * r + (r > 0.93 ? 0.75 : 0) : 0.7 + 0.6 * r; } this.geo.setAttribute('psz', new THREE.BufferAttribute(a, 1)); this.mat.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('uniform float size;', 'uniform float size; attribute float psz;').replace('gl_PointSize = size;', 'gl_PointSize = size * psz;'); }; }
     this.pts = new THREE.Points(this.geo, this.mat); this.pts.frustumCulled = false; scene.add(this.pts);
   }
   emit(x, y, z, vx, vy, vz, c, life = 2, grav = 1, kill = -1e9) {
@@ -38,31 +40,11 @@ class Particles {
 export const grains = new Particles(Q.particles, 0.16, T.dot, 1);
 export const puffs = new Particles(Math.floor(Q.particles / 3), 2.2, T.soft, 0.28);
 export const emit = (...a) => grains.emit(...a);
-export const puff = (...a) => puffs.emit(...a);
-
-/* ---------------- Yomg'ir ---------------- */
-const RN = Q.rain, rainPos = new Float32Array(RN * 6);
-for (let i = 0; i < RN; i++) { const x = (Math.random() - 0.5) * 70, y = Math.random() * 40 - 12, z = (Math.random() - 0.5) * 70; rainPos.set([x, y, z, x + 0.1, y + 0.85, z], i * 6); }
-const rainGeo = new THREE.BufferGeometry();
-rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3).setUsage(THREE.DynamicDrawUsage));
-const rainMat = new THREE.LineBasicMaterial({ color: 0xc4ced8, transparent: true, opacity: 0.4, depthWrite: false });
-const rain = new THREE.LineSegments(rainGeo, rainMat); rain.frustumCulled = false; scene.add(rain);
-export function updateRain(dt, I) {
-  rain.visible = I > 0.03; if (!rain.visible) return;
-  rain.position.copy(camera.position); rainMat.opacity = 0.15 + 0.3 * I;
-  const n = Math.floor(RN * I); rainGeo.setDrawRange(0, n * 2);
-  for (let i = 0; i < n; i++) {
-    const k = i * 6; rainPos[k + 1] -= 30 * dt; rainPos[k + 4] -= 30 * dt; rainPos[k] -= 2.5 * dt; rainPos[k + 3] -= 2.5 * dt;
-    if (rainPos[k + 1] < -14) { const x = (Math.random() - 0.5) * 70, z = (Math.random() - 0.5) * 70; rainPos.set([x, 26, z, x + 0.1, 26.85, z], k); }
-  }
-  rainGeo.attributes.position.needsUpdate = true;
-  // yerga tomchi sachrashi
-  const m = Math.floor(I * 40 * dt * 60 * 0.25);
-  for (let i = 0; i < m; i++) {
-    const x = camera.position.x + (Math.random() - 0.5) * 40, z = camera.position.z + (Math.random() - 0.5) * 40, y = terrainH(x, z);
-    grains.emit(x, y + 0.02, z, (Math.random() - 0.5) * 0.6, 1 + Math.random(), (Math.random() - 0.5) * 0.6, COL.splash, 0.3, 1);
-  }
-}
+/** To'kilayotgan tuproq pardasi: donalar orasidagi mayda chang ustuni */
+export const veil = (x, y, z, c, w = 0.8, k = 1) => { const h = y - terrainH(x, z); if (Math.random() < 0.55 * k) puffs.emit(x + (Math.random() - 0.5) * w, y - Math.random() * Math.min(h, 1), z + (Math.random() - 0.5) * w, (Math.random() - 0.5) * 0.3, -2.2, (Math.random() - 0.5) * 0.3, c, clamp(Math.sqrt(Math.max(0.05, h) / 4.9), 0.25, 0.9), 0.35); };
+/** Nam tuproq chang chiqarmaydi: wet(x, z) → 0…1 */
+export const dust = { wet: null };
+export const puff = (x, y, z, vx, vy, vz, c, ...a) => { if (c === COL.dust && (land.G > 0.04 && land.E && land.snowAt(x, z) > 0.03 || land.E && land.G > 0.1 && Math.random() < 0.9 || dust.wet && Math.random() < dust.wet(x, z) * 1.3)) return; puffs.emit(x, y, z, vx, vy, vz, c, ...a); };
 
 /* ---------------- G'ildirak izlari ---------------- */
 const TN = Q.particles;

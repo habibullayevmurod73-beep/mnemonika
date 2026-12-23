@@ -1,6 +1,8 @@
 /* Yuk Tashuvchi 3D — yadro: renderer, sifat, teksturalar, materiallar, yordamchilar */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { TX, loadTextures, surf } from './tex.js';
+export { TX, surf };
 export { THREE };
 
 export const G = {};                       // umumiy registr (modullar orasida)
@@ -14,13 +16,15 @@ export const isTouch = matchMedia('(pointer: coarse)').matches || (navigator.max
 
 /* ---------------- Sifat ---------------- */
 const Q_KEY = 'yuk3d_quality';
-const autoQ = isTouch ? (((navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 4) <= 3) ? 'low' : 'mid') : 'high';
+const gpuFast = !isTouch && (() => { try { const g = document.createElement('canvas').getContext('webgl2'), e = g.getExtension('WEBGL_debug_renderer_info'); const n = e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; g.getExtension('WEBGL_lose_context')?.loseContext(); return /RTX|RX (6|7|9)\d{3}|Arc\(?TM\)? [AB]\d|Apple M\d/i.test(n); } catch (e) { return false; } })();
+const autoQ = isTouch ? (((navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 4) <= 3) ? 'low' : 'mid') : gpuFast ? 'ultra' : 'high';
 export const QUALITY = localStorage.getItem(Q_KEY) || autoQ;
 export const setQuality = q => { localStorage.setItem(Q_KEY, q); location.reload(); };
 export const Q = {
   low: { pr: 1, shadow: 1024, segX: 220, segZ: 110, grass: 3500, trees: 300, bushes: 120, particles: 1600, rain: 1000, tex: 256, aniso: 2 },
   mid: { pr: Math.min(devicePixelRatio, isTouch ? 1.4 : 1.5), shadow: 2048, segX: 300, segZ: 150, grass: 14000, trees: 520, bushes: 260, particles: 2600, rain: 2000, tex: 512, aniso: 4 },
-  high: { pr: Math.min(devicePixelRatio, 2), shadow: 2048, segX: 420, segZ: 210, grass: 42000, trees: 820, bushes: 420, particles: 3600, rain: 3600, tex: 512, aniso: 8 }
+  high: { pr: Math.min(devicePixelRatio, 2), shadow: 2048, segX: 420, segZ: 210, grass: 42000, trees: 820, bushes: 420, particles: 3600, rain: 3600, tex: 512, aniso: 8 },
+  ultra: { pr: Math.min(devicePixelRatio, 2), shadow: 4096, segX: 420, segZ: 210, grass: 64000, trees: 820, bushes: 420, particles: 5600, rain: 5000, tex: 1024, aniso: 16 }
 }[QUALITY] || null;
 
 /* ---------------- Renderer ---------------- */
@@ -98,54 +102,14 @@ function speckle(ctx, size, n, rFn, colFn, seed) {
 }
 
 export const T = {};
-const S = Q.tex;
+const S = 256;
+await loadTextures(Q.tex, ANISO);
 {
-  const n1 = fbm(S, 4, 5, 0.55, 11), n2 = fbm(S, 32, 3, 0.5, 12), n3 = fbm(S, 8, 4, 0.5, 13);
-  // O't
-  const grass = pixTex(S, i => {
-    let c = mix3([46, 70, 26], [96, 118, 44], n1[i]);
-    c = mix3(c, [128, 122, 66], smooth(0.62, 0.85, n3[i]) * 0.55);
-    return mul3(c, 0.82 + 0.36 * n2[i]);
-  });
-  { const r = mulberry(5), ctx = grass.ctx;
-    for (let i = 0; i < S * 9; i++) {
-      const x = r() * S, y = r() * S, l = 3 + r() * 7 * S / 512, a = -1.57 + (r() - 0.5) * 1.2, g = 70 + r() * 80;
-      ctx.strokeStyle = `rgba(${g * 0.55 | 0},${g | 0},${g * 0.3 | 0},0.55)`; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); ctx.stroke();
-    } }
-  T.grass = grass.tex();
-  // Tuproq yo'l
-  const dirt = pixTex(S, i => mul3(mix3([104, 84, 60], [146, 120, 88], n3[i]), 0.85 + 0.3 * n2[i]));
-  speckle(dirt.ctx, S, S * 3, r => 0.6 + r() * 1.8 * S / 512, r => { const g = 70 + r() * 110; return `rgba(${g | 0},${g * 0.9 | 0},${g * 0.75 | 0},0.7)`; }, 7);
-  T.dirt = dirt.tex();
-  // Loy
-  const mud = pixTex(S, i => mul3(mix3([46, 36, 24], [84, 66, 44], n1[i]), 0.8 + 0.35 * n2[i]));
-  speckle(mud.ctx, S, S / 3, r => 3 + r() * 10 * S / 512, () => 'rgba(30,24,16,0.35)', 8);
-  T.mud = mud.tex();
-  // Tosh/qoya
-  const ridge = fbm(S, 6, 5, 0.55, 21);
-  const rock = pixTex(S, i => { const rr = 1 - Math.abs(ridge[i] * 2 - 1); return mul3(mix3([96, 94, 90], [158, 154, 146], n3[i]), 0.75 + 0.4 * n2[i] - smooth(0.88, 0.97, rr) * 0.35); });
-  T.rock = rock.tex();
-  // Shag'al (karyer maydoni)
-  const grav = pixTex(S, i => mul3([128, 118, 102], 0.85 + 0.25 * n2[i]));
-  speckle(grav.ctx, S, S * 7, r => 1 + r() * 3.2 * S / 512, r => { const g = 90 + r() * 110, w = r() * 20; return `rgba(${g + w | 0},${g + w * 0.5 | 0},${g | 0},0.95)`; }, 9);
-  T.gravel = grav.tex();
-  // Beton
-  const conc = pixTex(S, i => mul3([152, 151, 146], 0.88 + 0.16 * n2[i] - 0.1 * smooth(0.7, 0.95, n1[i])));
-  conc.ctx.strokeStyle = 'rgba(60,60,58,0.55)'; conc.ctx.lineWidth = Math.max(1, S / 256);
-  conc.ctx.strokeRect(0, 0, S, S); conc.ctx.beginPath(); conc.ctx.moveTo(S / 2, 0); conc.ctx.lineTo(S / 2, S); conc.ctx.stroke();
-  T.concrete = conc.tex();
-  // Qum
-  const sn = fbm(S, 64, 2, 0.5, 31);
-  const sand = pixTex(S, (i, x, y) => {
-    const rip = 0.5 + 0.5 * Math.sin((y / S * 28 + n1[i] * 5) * Math.PI * 2);
-    return mul3(mix3([196, 164, 112], [226, 196, 142], n3[i] * 0.7 + rip * 0.3), 0.9 + 0.18 * sn[i]);
-  });
-  T.sand = sand.tex();
-  const sh = new Float32Array(S * S); for (let i = 0; i < sh.length; i++) sh[i] = sn[i] * 0.5 + n3[i] * 0.5;
-  T.sandN = normalTex(sh, S, 3);
-  const dh = new Float32Array(S * S); for (let i = 0; i < dh.length; i++) dh[i] = n2[i] * 0.6 + ridge[i] * 0.4;
-  T.detailN = normalTex(dh, S, 3.5);
+  const n2 = fbm(S, 16, 3, 0.5, 12);
+  const flat = (r, g, b, srgb) => pixTex(4, () => [r, g, b], srgb).tex();
+  T.grime = T.corrugated = flat(255, 255, 255, true);
+  for (const k of ['dirt', 'mud', 'rock', 'gravel', 'concrete', 'sand', 'soil', 'clay', 'grass', 'asphalt']) { T[k] = TX[k + '_c']; T[k + 'N'] = TX[k + '_n']; }
+  T.detailN = TX.rock_n;
   // Ko'lmak maskasi (past chastota)
   const pn = fbm(128, 3, 3, 0.5, 41);
   T.puddle = pixTex(128, i => [pn[i] * 255, pn[i] * 255, pn[i] * 255], false).tex();
@@ -153,10 +117,6 @@ const S = Q.tex;
   const wn = fbm(256, 8, 4, 0.55, 51); T.waterN = normalTex(wn, 256, 2.2);
   const duck = fbm(256, 8, 5, 0.55, 52), dsp = fbm(256, 64, 2, 0.5, 53);
   T.water = pixTex(256, i => { const t = smooth(0.66, 0.74, duck[i]) * (0.6 + 0.4 * dsp[i]); return mix3([30, 38, 24], [58, 76, 26], t); }).tex();
-  // Texnika kiri (oq asos, dog'lar)
-  const gr = fbm(256, 8, 4, 0.55, 61), gs = fbm(256, 64, 2, 0.5, 62);
-  T.grime = pixTex(256, i => { const k = 1 - smooth(0.6, 0.95, gr[i]) * 0.14 - gs[i] * 0.05; return [255 * k, 251 * k, 244 * k]; }).tex();
-  T.grime.repeat.set(2, 2);
   // Shina protektori (normal)
   const tread = new Float32Array(256 * 256);
   for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
@@ -170,26 +130,7 @@ const S = Q.tex;
   T.track = tl.tex();
   const th = new Float32Array(128 * 128); for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) th[y * 128 + x] = x < 23 ? 1 : 0;
   T.trackN = normalTex(th, 128, 5);
-  // Po'stloq
-  const bk = fbm(256, 4, 4, 0.5, 71);
-  T.bark = pixTex(256, (i, x, y) => { const s = 0.5 + 0.5 * Math.sin(x / 256 * 40 * Math.PI + bk[i] * 6); return mul3([92, 70, 50], 0.65 + 0.45 * s * (0.6 + 0.4 * bk[i])); }).tex();
-  // Barglar va igna barglar
-  const leaf = pixTex(256, i => mul3(mix3([40, 66, 26], [104, 140, 50], n3[(i * 3) % (S * S)]), 0.7 + 0.5 * n2[(i * 5) % (S * S)]));
-  speckle(leaf.ctx, 256, 900, r => 2 + r() * 5, r => `rgba(${20 + r() * 40 | 0},${50 + r() * 70 | 0},${15 + r() * 20 | 0},0.6)`, 72);
-  T.leaves = leaf.tex();
-  const ndl = pixTex(256, i => mul3([30, 58, 30], 0.75 + 0.5 * n2[(i * 7) % (S * S)]));
-  { const r = mulberry(73), c = ndl.ctx; for (let i = 0; i < 2600; i++) { const x = r() * 256, y = r() * 256, g = 40 + r() * 70; c.strokeStyle = `rgba(${g * 0.45 | 0},${g | 0},${g * 0.4 | 0},0.7)`; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (r() - 0.5) * 8, y + 4 + r() * 6); c.stroke(); } }
-  T.needles = ndl.tex();
-  // O't tuplami (alfa)
-  { const cv = newCanvas(128), c = cv.getContext('2d'), r = mulberry(81);
-    for (let i = 0; i < 46; i++) {
-      const x = 8 + r() * 112, h = 50 + r() * 76, bend = (r() - 0.5) * 30, w = 2 + r() * 3, g = 80 + r() * 90;
-      c.fillStyle = `rgb(${g * 0.55 | 0},${g | 0},${g * 0.32 | 0})`;
-      c.beginPath(); c.moveTo(x - w, 128); c.quadraticCurveTo(x + bend * 0.3, 128 - h * 0.5, x + bend, 128 - h); c.quadraticCurveTo(x + bend * 0.3 + 1, 128 - h * 0.5, x + w, 128); c.fill();
-    }
-    T.blade = toTex(cv, true, false); }
-  // Gofrirlangan devor
-  T.corrugated = pixTex(256, (i, x) => { const s = 0.5 + 0.5 * Math.sin(x / 256 * 24 * Math.PI * 2); return mul3([150, 160, 168], 0.7 + 0.35 * s - 0.1 * n1[(i * 2) % (S * S)]); }).tex();
+  T.bark = TX.bark_c.clone(); T.barkN = TX.bark_n.clone(); for (const t of [T.bark, T.barkN]) { t.repeat.set(2, 2); t.needsUpdate = true; } T.blade = TX.tuft_c; T.bladeN = TX.tuft_n;
   // Yumshoq dog' (soya, tutun)
   { const cv = newCanvas(64), c = cv.getContext('2d'), g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
     g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.5, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
@@ -217,7 +158,7 @@ const Sd = (o) => new THREE.MeshStandardMaterial(o);
 export const MAT = {
   orange: P({ color: 0xd9581a, roughness: 0.36, metalness: 0.2, clearcoat: 0.7, clearcoatRoughness: 0.22, map: T.grime }),
   bed: Sd({ color: 0xa84a1c, roughness: 0.58, metalness: 0.35, map: T.grime }),
-  yellow: P({ color: 0xe8a900, roughness: 0.38, metalness: 0.15, clearcoat: 0.55, clearcoatRoughness: 0.25, map: T.grime }),
+  yellow: P({ color: 0xf5b204, roughness: 0.38, metalness: 0.15, clearcoat: 0.55, clearcoatRoughness: 0.25, map: T.grime }),
   yellowDark: Sd({ color: 0xb98400, roughness: 0.5, metalness: 0.3, map: T.grime }),
   white: P({ color: 0xe6e8ea, roughness: 0.35, metalness: 0.1, clearcoat: 0.5, map: T.grime }),
   plastic: Sd({ color: 0x1b1c1e, roughness: 0.72, metalness: 0.05 }),
@@ -238,20 +179,33 @@ export const MAT = {
   redLamp: Sd({ color: 0x7a0000, roughness: 0.2, emissive: 0xff1a00, emissiveIntensity: 0.7 }),
   red: Sd({ color: 0xc62828, roughness: 0.45, metalness: 0.2 }),
   track: Sd({ color: 0xffffff, map: T.track, normalMap: T.trackN, roughness: 0.75, metalness: 0.6 }),
-  sand: Sd({ color: 0xffffff, map: T.sand, normalMap: T.sandN, roughness: 0.96, metalness: 0 }),
-  dirt: Sd({ color: 0xa8714a, map: T.sand, normalMap: T.sandN, roughness: 0.98, metalness: 0 }),
-  stone: Sd({ color: 0xc8c8c8, map: T.rock, normalMap: T.detailN, roughness: 0.82, metalness: 0.02 }),
-  bark: Sd({ color: 0xffffff, map: T.bark, roughness: 0.95 }),
-  wood: Sd({ color: 0x7a5a3a, roughness: 0.9, map: T.bark }),
-  concrete: Sd({ color: 0xffffff, map: T.concrete, roughness: 0.92 }),
+  sand: Sd({ color: 0xffffff, roughness: 0.96, metalness: 0 }),
+  dirt: Sd({ color: 0xffffff, roughness: 0.98, metalness: 0 }),
+  stone: Sd({ color: 0xc8c8c8, roughness: 0.82, metalness: 0.02 }),
+  bark: Sd({ color: 0xffffff, map: T.bark, normalMap: T.barkN, normalScale: new THREE.Vector2(1.3, -1.3), roughness: 0.95 }),
+  wood: Sd({ color: 0xb59c80, roughness: 0.9 }),
+  concrete: Sd({ color: 0xffffff, roughness: 0.92 }),
   wall: Sd({ color: 0xffffff, map: T.corrugated, roughness: 0.55, metalness: 0.5 }),
   roof: Sd({ color: 0x7d3226, roughness: 0.6, metalness: 0.4, map: T.corrugated }),
+  trackSteel: Sd({ color: 0x4a4744, roughness: 0.62, metalness: 0.7 }),
+  rubberLug: Sd({ color: 0x232325, roughness: 0.92, metalness: 0 }),
+  cabGlass: P({ color: 0x7fb4cc, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.3, envMapIntensity: 1.5, side: THREE.DoubleSide, depthWrite: false }),
   black: Sd({ color: 0x0d0d0d, roughness: 0.6 }),
   logEnd: Sd({ color: 0xffffff, map: T.woodEnd, roughness: 0.85 }),
   green: P({ color: 0x2f6a3c, roughness: 0.38, metalness: 0.2, clearcoat: 0.7, clearcoatRoughness: 0.22, map: T.grime }),
   blue: P({ color: 0x1f5fa8, roughness: 0.38, metalness: 0.2, clearcoat: 0.7, clearcoatRoughness: 0.22, map: T.grime }),
   shadowBlob: new THREE.MeshBasicMaterial({ map: T.soft, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })
 };
+
+/* Sirtlar: bo'yoq (tirnalgan, changlangan), po'lat, rezina, beton... */
+const paint = (k, dirt = 1, m = 1.7, extra) => surf(MAT[k], { mode: 'paint', m, k: 0.5, dirt, ...extra });
+for (const k of ['orange', 'yellow', 'green', 'blue', 'white']) paint(k); paint('bed', 1.3, 1.7, { bare: 0.3 }); MAT.tool = MAT.yellow.clone(); surf(MAT.tool, { mode: 'paint', m: 1.5, k: 0.7, dirt: 1.3, bare: 1 }); paint('yellowDark', 1.4); paint('chassis', 1.25); paint('rim', 1.2, 0.9); paint('rimRed', 1.2, 0.9); paint('red');
+surf(MAT.steel, { set: 'steel', m: 0.9, k: 0.6 }); surf(MAT.steelDark, { set: 'steel', m: 1.1, k: 0.6, g: 2.0 }); surf(MAT.alu, { set: 'plastic', m: 0.8, k: 0.12, r: 0.6 });
+surf(MAT.trackSteel, { set: 'steel', m: 0.7, k: 0.9, g: 2.1 }); surf(MAT.track, { set: 'steel', m: 0.7, k: 0.8, g: 1.7 });
+surf(MAT.rubber, { set: 'rubber', m: 0.8, k: 0.7 }); surf(MAT.rubberLug, { set: 'rubber', m: 0.6, k: 0.8 }); MAT.rubber.color.setHex(0xffffff); MAT.rubberLug.color.setHex(0xe8e4de);
+surf(MAT.plastic, { set: 'plastic', m: 0.35, k: 0.6 }); surf(MAT.interior, { set: 'plastic', m: 0.35, k: 0.6, wet: 0 }); surf(MAT.seat, { set: 'fabric', m: 0.4, k: 0.9, wet: 0 });
+surf(MAT.sand, { set: 'sand', m: 1.6, k: 0.9 }); surf(MAT.dirt, { set: 'clay', m: 1.6, k: 1 }); surf(MAT.stone, { set: 'rock', m: 2.4, k: 1 }); surf(MAT.wood, { set: 'wood', m: 1.1, k: 0.9 }); surf(MAT.concrete, { set: 'concrete', m: 2.6, k: 0.8 });
+surf(MAT.wall, { set: 'metalroof', mode: 'clad', m: 1.7, k: 1 }); surf(MAT.roof, { set: 'metalroof', mode: 'clad', m: 1.7, k: 1 });
 
 /* ---------------- Geometriya yordamchilari ---------------- */
 function prep(m, cast = true) { m.castShadow = cast; m.receiveShadow = true; return m; }
@@ -303,11 +257,11 @@ export function makeWheel(r, w, opts = {}) {
 const UP = new THREE.Vector3(0, 1, 0), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
 /** Gidravlik silindr: ikki tayanch nuqta orasida cho'ziladi */
 export class Hyd {
-  constructor(parent, a, b, rb = 0.11, rr = 0.065, frac = 0.56) {
+  constructor(parent, a, b, rb = 0.11, rr = 0.065, frac = 0.56, mat = MAT.steelDark) {
     this.parent = parent; this.a = a; this.b = b; this.frac = frac; this.L = 0;
     const bg = new THREE.CylinderGeometry(rb, rb, 1, 14); bg.translate(0, 0.5, 0);
     const rg = new THREE.CylinderGeometry(rr, rr, 1, 12); rg.translate(0, 0.5, 0);
-    this.barrel = prep(new THREE.Mesh(bg, MAT.steelDark)); this.rod = prep(new THREE.Mesh(rg, MAT.chrome)); this.barrel.userData.keep = this.rod.userData.keep = true;
+    this.barrel = prep(new THREE.Mesh(bg, mat)); this.rod = prep(new THREE.Mesh(rg, MAT.chrome)); this.barrel.userData.keep = this.rod.userData.keep = true;
     const cap = cyl(this.barrel, rb * 1.15, rb * 1.15, 0.08, [0, 1, 0], MAT.steel, [0, 0, 0], 14, false); cap.scale.y = 1;
     this.cap = cap;
     parent.add(this.barrel, this.rod);

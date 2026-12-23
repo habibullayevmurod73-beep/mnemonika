@@ -2,28 +2,44 @@
 import { THREE, G, $, Q, QUALITY, setQuality, isTouch, T, MAT, renderer, scene, camera, canvas, clamp, lerp } from './core.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PILE, DEPOT, LOG, SAW, SITE, DALA, roadZ, rainMask, baseH, terrainH, surface, inDepot, inQuarry, quarryF, depotF, fields, fieldAt, QUARRY_VOL0,
-  SUN_DIR, sky, clouds, updateSky, dayLight, uWet, buildTerrain, buildVegetation, buildProps, treeCols, buildingCols } from './world.js';
-import { grains, puffs, emit, puff, updateRain, addCone, COL } from './fx.js';
-import { Kamaz, Excavator, Crane, STONE_T, SAND_DENS } from './vehicles.js';
+  SUN_DIR, sky, clouds, updateSky, dayLight, uWet, uFoc, buildTerrain, buildVegetation, buildProps, moistAt, treeCols, buildingCols, land, view, grassRing, addTree, SOFT, TOWN, STREETS, inTown, FARM, MARKET } from './world.js';
+import { LOAD_MAT, MAT_COL, MAT_NAME, M_SAND, M_GRAVEL, idbGet, idbSet, CELL, HX, HZ } from './land.js';
+import { prepTownLand, buildTown, updateTown, updateRising, carCols, LOTS, TALL } from './town.js';
+import { prepJobs, Roads, JOBS } from './roads.js';
+import { grains, puffs, emit, puff, veil, addCone, COL } from './fx.js';
+import { Kamaz, Excavator, Crane, STONE_T, SAND_DENS, densOf } from './vehicles.js';
 import { Bulldozer, TimberTruck, LogLoader, LOG_T } from './vehicles2.js';
 import { Timber, PRICE_LOG } from './timber.js';
 import { Site } from './site.js';
+import { Farm, buildFarm } from './farm.js';
+import { Nature, clod, disturb } from './nature.js';
 import { buildScenery, updateScenery } from './scenery.js';
 import { WheelLoader, Tractor, Forklift, ArticulatedHauler } from './vehicles3.js';
+import { Roller } from './vehicles5.js';
+import { MiningTruck } from './vehicles4.js';
 import { Crusher, CRUSH } from './crusher.js';
 import { headBob } from './cockpit.js';
+import { cabAnim, cabRender } from './cabin.js';
+import { SET, setOpt, onSet } from './settings.js';
+import { Pipes, PipeJob, P_R } from './pipes.js';
+import * as SND from './audio.js';
+import { Post } from './post.js';
+import { Menu } from './menu.js';
+import { WX, KINDS, initWeather, updateWeather, trafficTracks, glassTick, SnowJob } from './weather.js';
 import { buildWater, updateWater, waterStats } from './water.js';
 
 if (isTouch) document.body.classList.add('touch');
 
 /* ---------------- Saqlash ---------------- */
+let started = false, landT = 0, landN = 0;
+const ZERO4 = new THREE.Matrix4().makeScale(0, 0, 0);
 const SAVE_KEY = 'yuk3d_v1';
 const DEF = { money: 30000, lvl: 1, gotSand: 0, gotStones: 0, gotLogs: 0, totalSand: 0, totalStones: 0, totalLogs: 0, up: { motor: 0, tire: 0, body: 0 } };
 let state;
 try { state = Object.assign({}, DEF, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { state = { ...DEF }; }
 state.up = Object.assign({ motor: 0, tire: 0, body: 0, trl: 0 }, state.up); state.ach = state.ach || {};
 G.state = state;
-const save = () => localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+const save = () => { if (started) { state.nat = nature.pack(); state.pipes = Pipes.pack(); } return localStorage.setItem(SAVE_KEY, JSON.stringify(state)); };
 const PRICE_SAND = 4000, PRICE_PUSH = 700, PRICE_STONE = 15000, FUEL_PRICE = 120, TOW_PRICE = 15000;
 const need = l => ({ sand: 20 + 10 * (l - 1), stones: 2 + (l - 1), logs: 4 + 2 * (l - 1) });
 const fmt = n => Math.round(n).toLocaleString('ru-RU').replace(/,/g, ' ');
@@ -37,12 +53,16 @@ Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, n
 sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04; sun.shadow.radius = 3;
 scene.add(sun, sun.target);
 const workL = new THREE.SpotLight(0xffe9c4, 0, 45, 0.95, 0.7, 1.3); scene.add(workL, workL.target);
-const FOG_CLEAR = new THREE.Color(0xbfd3e3), FOG_RAIN = new THREE.Color(0x6a737b), FOG_NIGHT = new THREE.Color(0x0c1320), FOG_GOLD = new THREE.Color(0xe8a070);
-const SUN_DAY = new THREE.Color(0xfff0d8), SUN_GOLD = new THREE.Color(0xffa060), MOON = new THREE.Color(0x9db4ff), HEMI_DAY = new THREE.Color(0xcfe3ff), HEMI_NIGHT = new THREE.Color(0x40568a);
+const FOG_CLEAR = new THREE.Color(0xa6c0d8), FOG_RAIN = new THREE.Color(0x6a737b), FOG_SNOW = new THREE.Color(0xb4bec8), FOG_NIGHT = new THREE.Color(0x0c1320), FOG_GOLD = new THREE.Color(0xe8a070);
+const SUN_DAY = new THREE.Color(0xffedd2), SUN_GOLD = new THREE.Color(0xffa060), MOON = new THREE.Color(0x9db4ff), HEMI_DAY = new THREE.Color(0xe6ecf2), HEMI_NIGHT = new THREE.Color(0x40568a);
 scene.fog = new THREE.Fog(FOG_CLEAR.clone(), 120, 650);
 
 /* ---------------- Dunyoni qurish ---------------- */
-buildTerrain(); buildVegetation(); buildProps(); buildScenery(); buildWater();
+prepTownLand(); prepJobs(); land.snapshot();
+const LAND_KEY = 'land_v1'; land.unpack(await idbGet(LAND_KEY)); land.saveDirty = false;
+const saveLand = () => { if (G.noSave || !land.saveDirty || !started) return; land.saveDirty = false; idbSet(LAND_KEY, land.pack()); };
+buildTerrain(); buildVegetation(); buildProps(); buildScenery(); buildWater(); buildTown(addTree); buildFarm();
+for (const b of buildingCols) land.lock(b.x, b.z, b.r + 0.6);
 
 /* ---------------- Toshlar ---------------- */
 const blocks = []; G.blocks = blocks;
@@ -57,33 +77,35 @@ function makeBlock(x, z) {
 }
 const YARD = []; for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) YARD.push({ x: -248 - c * 2.6, z: 24 + r * 2.6 });
 function refillYard() {
-  if (blocks.filter(b => !b.delivered).length >= 10) return;
+  if (blocks.filter(b => !b.delivered && !b.pal && !b.pipe).length >= 10) return;
   for (const s of YARD) if (!blocks.some(b => b.state === 'ground' && Math.abs(b.mesh.position.x - s.x) < 1.3 && Math.abs(b.mesh.position.z - s.z) < 1.3)) { makeBlock(s.x, s.z); return; }
 }
 for (let i = 0; i < 10; i++) refillYard();
 function groundTopAt(x, z, ex) {
   let h = terrainH(x, z);
-  for (const b of blocks) { if (b === ex || b.state !== 'ground') continue; const p = b.mesh.position; if (Math.abs(p.x - x) < 1.2 && Math.abs(p.z - z) < 1.2) h = Math.max(h, p.y + 0.5); }
+  for (const b of blocks) { if (b === ex || b.pipe || b.state !== 'ground') continue; const p = b.mesh.position; if (Math.abs(p.x - x) < 1.2 && Math.abs(p.z - z) < 1.2) h = Math.max(h, p.y + 0.5); }
   return h;
 }
 
 /* ---------------- Texnika ---------------- */
 const kamaz = new Kamaz(), exc = new Excavator(), crane = new Crane(), dozer = new Bulldozer(), fura = new TimberTruck(), loader = new LogLoader();
-const wl = new WheelLoader(), tractor = new Tractor(), fork = new Forklift(), adt = new ArticulatedHauler();
-const vehicles = [kamaz, exc, crane, dozer, fura, loader, wl, tractor, fork, adt];
-const TRUCKS = [kamaz, adt];
+const wl = new WheelLoader(), tractor = new Tractor(), fork = new Forklift(), adt = new ArticulatedHauler(), mine = new MiningTruck(), roller = new Roller();
+const vehicles = [kamaz, exc, crane, dozer, fura, loader, wl, tractor, fork, adt, mine, roller];
+const TRUCKS = [kamaz, adt, mine], isHauler = v => v === adt || v === mine;
 kamaz.pull = 20; exc.pull = 30; crane.pull = 22;
-const massOf = v => v === adt ? 14 + adt.loadT() : v.massT ?? (v === kamaz ? 9 + kamaz.loadT() : v === exc ? 22 : 24);
-dozer.home = { x: SITE.x - 4, z: SITE.z + SITE.w / 2 - 5, yaw: Math.PI };
+const massOf = v => isHauler(v) ? (v === adt ? 14 : 30) + v.loadT() : v.massT ?? (v === kamaz ? 9 + kamaz.loadT() : v === exc ? 22 : 24);
+dozer.home = { x: -9, z: 53, yaw: 0 };
 fura.home = { x: LOG.x + 6, z: LOG.z + 7.5, yaw: 0 };
 loader.home = { x: LOG.x - 0.5, z: LOG.z + 1, yaw: Math.PI / 2 };
 exc.home = { x: PILE.x + 15, z: PILE.z, yaw: -Math.PI / 2 };
 kamaz.home = { x: PILE.x + 16.65, z: PILE.z + 7.2, yaw: Math.PI / 2 };
 crane.home = { x: -236, z: 20, yaw: -Math.PI / 2 };
 wl.home = { x: PILE.x + 20, z: PILE.z - 12, yaw: Math.atan2(-20, 12) };
-fork.home = { x: -242, z: 31, yaw: -Math.PI / 2 };
-adt.home = { x: SITE.x + 6, z: SITE.z - 20, yaw: Math.PI / 2 };
-tractor.home = { x: DALA.x - 8, z: DALA.z + DALA.d / 2 + 4, yaw: Math.PI };
+fork.home = { x: FARM.x + 8, z: FARM.yz - 1, yaw: Math.PI / 2 };
+mine.home = { x: PILE.x + 27, z: PILE.z + 17, yaw: Math.PI / 2 };
+roller.home = { x: SITE.x + 21, z: SITE.z - 20, yaw: Math.PI / 2 };
+adt.home = { x: SITE.x + 1, z: SITE.z - 20, yaw: Math.PI / 2 };
+tractor.home = { x: FARM.x - 26, z: FARM.yz - 1, yaw: 0 };
 for (const v of vehicles) v.setPose(v.home.x, v.home.z, v.home.yaw);
 crane.group.updateMatrixWorld(true); crane.tip.getWorldPosition(crane.hook); crane.hook.y -= crane.cable;
 {
@@ -92,12 +114,18 @@ crane.group.updateMatrixWorld(true); crane.tip.getWorldPosition(crane.hook); cra
 }
 const tA = new THREE.Vector3(), tB = new THREE.Vector3(), tC = new THREE.Vector3();
 const timber = new Timber({ truck: fura, loader, toast: (...a) => toast(...a), thud: () => playThud(), onDeliver: (n, total) => deliverLog(n, total) });
-const site = new Site({ state, toast: (...a) => toast(...a), showCard: (...a) => showCard(...a), chime: ok => chime(ok), thud: () => playThud(),
-  onTreeLog: (x, z, yaw) => { timber.make(x, z, yaw); state.trees = (state.trees || 0) + 1; } });
+const site = new Site({ state, toast: (...a) => toast(...a), showCard: (...a) => showCard(...a), chime: ok => chime(ok), thud: () => playThud() });
+const roads = new Roads({ state, site, toast: (...a) => toast(...a), showCard: (...a) => showCard(...a), chime: () => chime(), save: () => save() });
 let gravelMsg = 0;
 const crusher = new Crusher({ site, kamaz, exc, state, thud: () => playThud(), toast: (...a) => toast(...a),
   onCrush: vol => { const pay = Math.round(vol * 4500 / 100) * 100; state.money += pay; state.crushed = (state.crushed || 0) + 1; toast(`⚙️ Xarsang maydalandi: ${vol.toFixed(1)} m³ shag'al · +${fmt(pay)} so'm`, '#7ee081', 'crush', 3); },
   onGravel: (v, inBed) => { if (inBed && v > 0) { gravelMsg += v; if (gravelMsg > 0.4) { gravelMsg = 0; toast(`🚛 Shag'al Kamazga yuklanmoqda: ${kamaz.sand.toFixed(1)} t`, '#ffd27a', 'gravel', 1.5); } } } });
+land.wetAt = moistAt;
+const farm = new Farm({ tractor, blocks, state, toast: (...a) => toast(...a), showCard: (...a) => showCard(...a), chime: () => chime(), thud: v => playThud(v) });
+crane.onTip = () => { if (crane.held) { const b = crane.held; crane.held = null; b.state = 'fall'; b.vel.set(0, 0, 0); } showCard(`<h3>⚠️ Kran ag'darildi!</h3><div class="bad">Yuk shu masofa uchun juda og'ir edi</div><div>Strelani qisqartirib yoki ko'tarib, yukni yaqinroqdan oling. <b>T</b> — evakuator turg'izadi</div>`, 7); };
+crane.onCrash = v => playThud(Math.min(1.5, v));
+const nature = new Nature({ rocks: site.R, timber, state, vehicles, trucks: TRUCKS, dozer, exc, wl, crusher, active: () => active, toast: (...a) => toast(...a), thud: v => playThud(v), crack: (v, p) => playCrack(v, p), clack: v => burst(1500, 'bandpass', 0.09, v) });
+roads.trees = nature.trees; timber.trees = nature.trees;
 {
   const ring = new THREE.Mesh(new THREE.RingGeometry(SAW.unload.r - 0.5, SAW.unload.r, 56), new THREE.MeshBasicMaterial({ color: 0xc8874a, transparent: true, opacity: 0.6, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.set(SAW.unload.x, terrainH(SAW.unload.x, SAW.unload.z) + 0.06, SAW.unload.z); scene.add(ring);
@@ -113,16 +141,23 @@ function collide(v) {
       if (d2 < rr * rr && d2 > 1e-6) {
         const d = Math.sqrt(d2), p = rr - d, nx = dx / d, nz = dz / d;
         v.x += nx * p; v.z += nz * p; cx += nx * p; cz += nz * p;
-        const vn = v.vx * nx + v.vz * nz; if (vn < 0) { v.vx -= nx * vn * 1.3; v.vz -= nz * vn * 1.3; if (v.spd !== undefined) v.spd *= 0.5; }
+        const vn = v.vx * nx + v.vz * nz; if (vn < 0) { v.hitV = Math.max(v.hitV || 0, -vn); v.vx -= nx * vn * 1.3; v.vz -= nz * vn * 1.3; if (v.spd !== undefined) v.spd *= 0.5; }
       }
     };
     for (const o of vehicles) if (o !== v) { for (const oc of o.circles) push(o.x + Math.sin(o.yaw) * oc.z, o.z + Math.cos(o.yaw) * oc.z, oc.r); if (o.extra) for (const e of o.extra) push(e.x, e.z, e.r); }
-    timber.cols((x, z, r) => { if (Math.abs(x - cx) < 3 && Math.abs(z - cz) < 3) push(x, z, r); });
-    for (const t of treeCols) if (Math.abs(t.x - cx) < 4 && Math.abs(t.z - cz) < 4) push(t.x, t.z, t.r);
+    farm.cols(v, push);
+    timber.cols((x, z, r, o, t) => {
+      const dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz), rr = c.r + r; if (d >= rr || d < 1e-3) return;
+      const k = clamp((v.pull || 18) / 80, 0.3, 0.92), p = rr - d; timber.shove(o, t, dx / d, dz / d, p * k * 1.25); v.x -= dx / d * p * (1 - k); v.z -= dz / d * p * (1 - k); cx = v.x + fx * c.z; cz = v.z + fz * c.z;
+    });
+    for (const t of treeCols) if (Math.abs(t.x - cx) < 4 && Math.abs(t.z - cz) < 4) push(t.x + (t.lx || 0), t.z + (t.lz || 0), t.r);
+    nature.trees.collide(v, cx, cz, c.r, 1 / 60);
+    carCols((x, z, r) => { if (Math.abs(x - cx) < 5 && Math.abs(z - cz) < 5) push(x, z, r); });
     for (const b of buildingCols) if (Math.abs(b.x - cx) < 10 && Math.abs(b.z - cz) < 10) push(b.x, b.z, b.r);
-    for (const b of blocks) if (b.state === 'ground') { const p = b.mesh.position; if (Math.abs(p.x - cx) < 3 && Math.abs(p.z - cz) < 3) push(p.x, p.z, 0.8); }
+    Pipes.collide(cx, cz, push);
+    for (const b of blocks) if (b.state === 'ground' && !b.pipe) { const p = b.mesh.position; if (Math.abs(p.x - cx) < 3 && Math.abs(p.z - cz) < 3) push(p.x, p.z, 0.8); }
   }
-  v.x = clamp(v.x, -292, 292); v.z = clamp(v.z, -142, 142);
+  v.x = clamp(v.x, -292, 292); v.z = clamp(v.z, -146, 146);
 }
 
 /* ---------------- Xabarlar ---------------- */
@@ -148,6 +183,10 @@ function checkLevel() {
   }
 }
 let pushBudget = 0, pushAcc = 0;
+exc.onThud = v => { playThud(v); };
+kamaz.onGate = () => playThud(0.35);
+exc.onSweep = (x, y, z, dx, dz) => clod(x, y, z, dx * 0.8, 0.3, dz * 0.8, land.lastMat);
+dozer.onHard = () => { if (active === dozer) toast("⛏️ Yer qattiq — otval sirg'alyapti. Riperni tushirib (Z) yumshating", '#ffb74d', 'hard', 25); };
 dozer.onPush = (sx, sz, ax, az, got) => {
   if (!inDepot(ax, az) || pushBudget <= 0 || Math.hypot(ax - DEPOT.x, az - DEPOT.z) > Math.hypot(sx - DEPOT.x, sz - DEPOT.z)) return;
   const t = Math.min(pushBudget, got * SAND_DENS); pushBudget -= t; pushAcc += t; state.pushedT = (state.pushedT || 0) + t;
@@ -179,15 +218,13 @@ let trip = null, rush = null, rushT = 75, cardT = 0;
 const tripRef = () => trip;
 const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function showCard(html, sec = 6) { const c = $('card'); c.innerHTML = html; c.classList.remove('hide'); c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; cardT = sec; }
-function chime(ok = true) { if (!actx || !soundOn) return; const at = actx.currentTime;
-  (ok ? [660, 880, 1320] : [440, 330]).forEach((f, i) => { const o = actx.createOscillator(), g = actx.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, at + i * 0.12); g.gain.exponentialRampToValueAtTime(0.18, at + i * 0.12 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, at + i * 0.12 + 0.5); o.connect(g); g.connect(master); o.start(at + i * 0.12); o.stop(at + i * 0.12 + 0.6); }); }
-const starsHtml = n => `<div class="stars">${[0, 1, 2].map(i => `<i class="${i < n ? 'on' : ''}">⭐</i>`).join('')}</div>`;
+function chime(ok = true) { (ok ? [660, 880, 1320] : [440, 330]).forEach((f, i) => SND.tone(f, f, 0.45, 0.16, 'triangle', i * 0.12)); }
 function tripLogic(dt) {
   const k = kamaz, load = k.loadT(), cap = k.cap();
   if (!trip && load >= 2 && !inQuarry(k.x, k.z) && k.bedA < 0.05) {
     trip = { t0: time, load0: load, spill: 0, drop: 0, deliv: 0, pay: 0, perfect: load / cap >= 0.92 && load / cap <= 1.06 };
     if (trip.perfect) { const b = 8000 + 2000 * state.lvl; state.money += b; toast(`🎯 Mukammal yuklash! +${fmt(b)} so'm`, '#7ee081'); chime(); }
-    else toast(`🚛 Reys boshlandi: ${load.toFixed(1)} t. Omborga eltib bering!`, '#ffc94d');
+    else toast(`🚛 Reys boshlandi: ${load.toFixed(1)} t. Manzilga eltib bering!`, '#ffc94d');
   }
   if (!trip) return;
   if (load < 0.05 && k.bedA < 0.12) {
@@ -243,6 +280,7 @@ function dropFromTruck(b, vel) { scene.attach(b.mesh); b.state = 'fall'; b.vel.c
 
 function updateBlocks(dt) {
   for (const b of blocks) {
+    if (b.pipe) continue;
     if (b.state === 'hook') { b.mesh.position.set(crane.hook.x, crane.hook.y - 1.1, crane.hook.z); b.mesh.rotation.set(0, crane.yaw + crane.swing, 0); }
     else if (b.state === 'fall') {
       b.vel.y -= 9.8 * dt; b.mesh.position.addScaledVector(b.vel, dt);
@@ -252,12 +290,14 @@ function updateBlocks(dt) {
         const lp = kamaz.bed.worldToLocal(tB.copy(p));
         if (Math.abs(lp.x) < 1.35 && lp.z > 0 && lp.z < 4.3 && lp.y > -1 && lp.y < 0.65 + stackTopLocal(lp)) { attachToTruck(b, lp); continue; }
       }
+      if (b.pal && !b.sell && b.vel.y < 0) { const s = farm.slotAt(p); if (s && p.y - 0.5 <= s.y + 0.1) { farm.put(b, s.i); continue; } }
       const gy = groundTopAt(p.x, p.z, b);
       if (p.y - 0.5 <= gy) {
         p.y = gy + 0.5; b.state = 'ground'; b.vel.set(0, 0, 0); b.mesh.rotation.set(0, b.mesh.rotation.y, 0);
         for (let i = 0; i < 8; i++) puff(p.x, gy + 0.2, p.z, (Math.random() - 0.5) * 3, 0.4 + Math.random(), (Math.random() - 0.5) * 3, COL.dust, 1.5, -0.02);
         playThud();
-        if (!b.delivered && inDepot(p.x, p.z)) { b.delivered = true; deliverStone(); }
+        if (b.pal) { b.sell = false; if (!b.delivered && farm.inMarket(p.x, p.z)) { if (trip) { trip.deliv += b.t; trip.pay += b.pal.pay; } farm.deliver(b); } }
+        else if (!b.delivered && inDepot(p.x, p.z)) { b.delivered = true; deliverStone(); }
       }
     }
   }
@@ -265,19 +305,22 @@ function updateBlocks(dt) {
   if (del.length > 24) { const o = del[0]; scene.remove(o.mesh); blocks.splice(blocks.indexOf(o), 1); }
 }
 
+function ohmToggle() { if (active !== crane) return; crane.byp = !crane.byp; toast(crane.byp ? "🔓 Himoya o'chdi — ortiqcha yukda kran ag'darilishi mumkin!" : '🛡 Yuk himoyasi yoqildi', crane.byp ? '#ff8a80' : '#7ee081', 'byp', 0.5); }
 function hookToggle() {
+  if (crane.tipped) return;
   if (crane.held) {
-    const b = crane.held; crane.held = null; b.state = 'fall'; b.vel.copy(crane.hookV).multiplyScalar(0.6);
-    toast("Tosh qo'yib yuborildi", '#ddd'); return;
+    const b = crane.held; crane.held = null; if (b.pipe) { Pipes.free(b, tC.copy(crane.hookV).multiplyScalar(0.5)); toast('Quvur qo\'yildi', '#ddd'); return; } b.state = 'fall'; b.vel.copy(crane.hookV).multiplyScalar(0.6);
+    toast(`${b.pal ? b.pal.n : 'Tosh'} qo'yib yuborildi`, '#ddd'); return;
   }
   let best = null, bd = 1.9;
   for (const b of blocks) {
-    if (b.delivered || (b.state !== 'ground' && b.state !== 'truck')) continue;
-    b.mesh.getWorldPosition(tB); tB.y += 0.55; const d = tB.distanceTo(crane.hook); if (d < bd) { bd = d; best = b; }
+    if (b.delivered || (b.state !== 'ground' && b.state !== 'truck' && b.state !== 'trl')) continue;
+    if (b.pipe && Pipes.buried(b) > 0.45) continue; b.mesh.getWorldPosition(tB); tB.y += b.pipe ? P_R + 0.1 : 0.55; const d = tB.distanceTo(crane.hook) - (b.pipe ? 0.5 : 0); if (d < bd) { bd = d; best = b; }
   }
   if (!best) { toast("Ilgakni tosh ustiga tushiring", '#ff8a80', 'nohook', 1.2); return; }
   if (best.state === 'truck') { scene.attach(best.mesh); settleTruckStones(); }
-  best.state = 'hook'; crane.held = best; toast('🪝 Tosh ilindi', '#ffd27a');
+  if (best.state === 'trl') farm.take(best);
+  best.state = 'hook'; crane.held = best; { const cap = crane.capAt(crane.radius()), t = best.t ?? STONE_T; toast(t > cap ? `⚠ Yuk ${t} t, bu masofada ruxsat ${cap.toFixed(1)} t — strelani ko'taring yoki qisqartiring` : `🪝 ${best.pipe ? 'Quvur' : best.pal ? best.pal.n : 'Tosh'} ilindi (${t} t)${best.pipe ? ' · < > — burish' : ''}`, t > cap ? '#ff8a80' : '#ffd27a'); }
 }
 
 function craneLogic(dt) {
@@ -286,7 +329,9 @@ function craneLogic(dt) {
   V.y -= 9.8 * dt; V.multiplyScalar(Math.exp(-1.3 * dt)); H.addScaledVector(V, dt);
   const dir = tB.subVectors(H, tA), len = dir.length();
   if (len > c.cable) { dir.multiplyScalar(1 / len); H.copy(tA).addScaledVector(dir, c.cable); const vr = V.dot(dir); if (vr > 0) V.addScaledVector(dir, -vr); }
-  const minY = c.held ? groundTopAt(H.x, H.z, c.held) + 1.65 : terrainH(H.x, H.z) + 0.65;
+  const minY = c.held?.pipe ? Pipes.bed(c.held, H.x, H.z).y + 1.85 : c.held ? groundTopAt(H.x, H.z, c.held) + 1.65 : terrainH(H.x, H.z) + 0.65;
+  c.hung = !!c.held && H.y > minY + 0.04;
+  if (c.lim && c === active) toast(`🛑 Himoya: yuk ${(c.held.t ?? STONE_T)} t, ruxsat ${c.capAt(c.radius()).toFixed(1)} t. Strelani ko'taring yoki qisqartiring`, '#ff8a80', 'ohm', 3); else if (c.ohm > 0.88 && c === active) toast(`⚠ Yuk chegaraga yaqin: ${Math.round(c.ohm * 100)}%`, '#ffb74d', 'ohm', 4);
   if (H.y < minY) { H.y = minY; if (V.y < 0) V.y = 0; V.x *= 0.9; V.z *= 0.9; }
   c.hookMesh.position.copy(H); c.hookMesh.rotation.y = c.yaw + c.swing;
   const pa = c.cableGeo.attributes.position, ry = c.yaw + c.swing, ox = Math.cos(ry) * 0.12, oz = -Math.sin(ry) * 0.12;
@@ -299,26 +344,30 @@ function excavatorLogic(dt) {
   const e = exc; e.tip.getWorldPosition(tA);
   const my = tB.set(0, -1, 0).transformDirection(e.bucket.matrixWorld).y;
   const f = fieldAt(tA.x, tA.z);
-  if (f && e.load < 1 && my > -0.7 && tA.y < terrainH(tA.x, tA.z) + 0.15) {
-    const dig = Math.max(0, e.dBucket) * 0.8 + Math.max(0, e.dStick) * 0.4;
+  if (f && !e.stoneIn && !e.sling && e.load < 1 && my > -0.7 && tA.y < terrainH(tA.x, tA.z) + 0.15) {
+    const dig = (Math.max(0, e.dBucket) * 0.8 + Math.max(0, e.dStick) * (e.grading ? 0 : 0.4)) * (1 - 0.45 * land.hardAt(tA.x, tA.z));
     if (dig > 0) {
       const got = f.remove(tA.x, tA.z, Math.min(dig, 1 - e.load), 0.85);
-      e.load += got;
-      if (got > 0) for (let i = 0; i < 3; i++) emit(tA.x, tA.y + 0.2, tA.z, (Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2, COL.sand, 0.7, 1);
+      if (got > 0) { if (e.load < 0.15 * (e.cap || 1)) e.mat = land.lastMat; e.content.material = LOAD_MAT[e.mat ?? 1]; } e.load += got;
+      if (got > 0) { disturb(tA.x, tA.z); if (Math.random() < 0.35) clod(tA.x + (Math.random() - 0.5) * 1.1, tA.y + 0.4, tA.z + (Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 1.6, 0.6 + Math.random(), (Math.random() - 0.5) * 1.6, e.mat ?? 0); }
+      if (got > 0) for (let i = 0; i < 2; i++) emit(tA.x, tA.y + 0.2, tA.z, (Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2, MAT_COL[e.mat ?? 1], 0.7, 1);
     }
   }
-  if (e.load > 0.001 && my < 0.2) {
+  if (e.load > 0.001 && my < 0.2 && (tA.y > terrainH(tA.x, tA.z) - 0.03 || e.dBucket < 0)) {
     const pour = Math.min(e.load, dt * (0.25 - my) * 2.4); e.load -= pour;
+    if (tA.y > terrainH(tA.x, tA.z) + 0.6) { const y = tA.y; e.heel[1].getWorldPosition(tB); tA.lerp(tB, 0.4); tA.y = y; } // tuproq cho'mich og'zidan tushadi
     const { tk: kamaz, lp, inBed } = bedUnder(tA, 1.45, -0.3, 4.6);
     let kill = -1e9;
     if (inBed) {
+      bedMat(kamaz, e.mat ?? 1);
       const over = kamaz.addSandLocal(clamp(lp.x, -1.05, 1.05), clamp(lp.z, 0.2, 4.2), pour);
+      spillOver(kamaz, lp, over, e.mat ?? 1);
       tB.set(clamp(lp.x, -1.1, 1.1), 0.16 + kamaz.bedF.sample(clamp(lp.x, -1.05, 1.05), clamp(lp.z, 0.2, 4.2)), clamp(lp.z, 0.2, 4.2));
       kill = kamaz.bed.localToWorld(tB).y;
       if (over > 0.002) { toast("Kuzov to'ldi — qum chetdan to'kilyapti!", '#ffb74d', 'overflow', 3); for (let i = 0; i < 6; i++) emit(tA.x + (Math.random() - 0.5) * 3, tA.y - 1, tA.z + (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, -1, (Math.random() - 0.5) * 2, COL.sand, 2, 1); }
-    } else { const g = fieldAt(tA.x, tA.z); if (g) g.add(tA.x, tA.z, pour, 0.8); else addCone(tA.x, tA.z, pour * SAND_DENS); }
-    const n = 2 + Math.floor(pour * 70);
-    for (let i = 0; i < n; i++) emit(tA.x + (Math.random() - 0.5) * 0.9, tA.y - 0.2, tA.z + (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.6, -1 - Math.random(), (Math.random() - 0.5) * 0.6, COL.sand, 2.5, 1, kill);
+    } else { const g = fieldAt(tA.x, tA.z); if (g) { g.add(tA.x, tA.z, pour, 0.8, e.mat ?? 1); if (Math.random() < pour * 30) clod(tA.x + (Math.random() - 0.5) * 0.8, tA.y - 0.2, tA.z + (Math.random() - 0.5) * 0.8, (Math.random() - 0.5), -1, (Math.random() - 0.5), e.mat ?? 1); } else addCone(tA.x, tA.z, pour * SAND_DENS); }
+    if (pour > 0.002) veil(tA.x, tA.y - 0.3, tA.z, MAT_COL[e.mat ?? 1], 1); const n = 2 + Math.floor(pour * 150);
+    for (let i = 0; i < n; i++) emit(tA.x + (Math.random() - 0.5) * 0.9, tA.y - 0.2, tA.z + (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.6, -1 - Math.random(), (Math.random() - 0.5) * 0.6, MAT_COL[e.mat ?? 1], 2.5, 1, kill);
     if (Math.random() < 0.3) puff(tA.x, tA.y - 1.5, tA.z, (Math.random() - 0.5), 0.3, (Math.random() - 0.5), COL.dust, 1.8, -0.01);
   }
   e.content.visible = e.load > 0.02;
@@ -329,26 +378,37 @@ function excavatorLogic(dt) {
 function wheelLoaderLogic(dt) {
   const e = wl; e.tip.getWorldPosition(tA);
   const f = fieldAt(tA.x, tA.z), vf = e.vf;
-  if (f && e.load < e.cap && e.tilt > -0.35 && tA.y < terrainH(tA.x, tA.z) + 0.3) {
-    const dig = (Math.max(0, vf) * 0.45 + Math.max(0, e.dTilt) * 6 + (e.lift > -0.3 ? 0 : 0.05)) * dt * 0.9;
+  if (f && !e.stoneIn && e.load < e.cap && e.tilt > -0.35 && tA.y < terrainH(tA.x, tA.z) + 0.3) {
+    const dig = (Math.max(0, vf) * 0.45 + Math.max(0, e.dTilt) * 6 + (e.lift > -0.3 || Math.abs(vf) < 0.05 ? 0 : 0.05)) * dt * 0.9;
     if (dig > 0) {
       const got = f.remove(tA.x + Math.sin(e.yaw) * 0.3, tA.z + Math.cos(e.yaw) * 0.3, Math.min(dig, e.cap - e.load), 1.35);
-      e.load += got; if (got > 0) { e.vx *= 1 - dt * 1.5; e.vz *= 1 - dt * 1.5; }
-      if (got > 0) for (let i = 0; i < 3; i++) emit(tA.x + (Math.random() - 0.5) * 2.6, tA.y + 0.3, tA.z, (Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2, COL.sand, 0.8, 1);
+      if (got > 0) { if (e.load < 0.15 * (e.cap || 1)) e.mat = land.lastMat; e.content.material = LOAD_MAT[e.mat ?? 1]; } e.load += got; if (got > 0) {   // uyumga qancha chuqur kirsa, qarshilik shuncha katta: strelani ko'tarib borish kerak
+        e.pen = clamp(terrainH(tA.x + Math.sin(e.yaw) * 0.9, tA.z + Math.cos(e.yaw) * 0.9) - tA.y, 0, 2); const m = Math.max(0, 1 - dt * (1.2 + 2.4 * e.pen)); e.vx *= m; e.vz *= m; if (e.pen > 1.1 && e === active && Math.abs(vf) < 0.5) toast("⬆ Uyum qarshilik qilyapti — strelani ozgina ko'taring", '#ffd27a', 'crowd', 5); }
+      if (got > 0 && Math.random() < 0.4) { const u = (Math.random() - 0.5) * 2.8; disturb(tA.x, tA.z); clod(tA.x + Math.cos(e.yaw) * u, tA.y + 0.7, tA.z - Math.sin(e.yaw) * u, Math.sin(e.yaw) * 0.8 + (Math.random() - 0.5), 0.6 + Math.random() * 0.8, Math.cos(e.yaw) * 0.8 + (Math.random() - 0.5), e.mat ?? 0); }
+      if (got > 0) for (let i = 0; i < 3; i++) emit(tA.x + (Math.random() - 0.5) * 2.6, tA.y + 0.3, tA.z, (Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2, MAT_COL[e.mat ?? 1], 0.8, 1);
     }
   }
-  if (e.load > 0.001 && e.tilt < -0.4) {
-    const pour = Math.min(e.load, dt * (-0.3 - e.tilt) * 3.2); e.load -= pour;
+  // loy va tuproq cho'mich tubiga yopishadi — silkitish kerak
+  const glue = Math.min(e.load, [0.14, 0, 0, 0.42, 0][e.mat ?? 1]); if (e.load < 0.01 || e.tilt > -0.2) { e.stuck = glue; if (e.tilt > -0.2) e.shkN = 0; }
+  if (e.shkN > 0 && e.tilt < -0.3 && e.stuck > 0) { e.stuck = Math.max(0, e.stuck - 0.11 * e.shkN); e.shkN = 0; playThud(0.8); }
+  if (e.tilt < -0.9 && e.load > 0.02 && e.load <= (e.stuck || 0) + 0.002 && e === active) toast(`🪣 ${e.mat === 3 ? 'Loy' : 'Tuproq'} cho'michga yopishib qoldi — X bilan silkiting`, '#ffd27a', 'glue', 4);
+  // haddan tashqari to'la cho'mich keskin burilishda yoki notekisda to'kiladi
+  { const sp = Math.max(0, Math.abs((e.lastR?.vf || 0) * (e.lastR?.yawRate || 0)) - 2.6) * 0.25 + Math.max(0, Math.abs(e.ay) - 9) * 0.02; if (e.load > e.cap * 0.75 && sp > 0.02 && e.tilt > -0.4) { const a = Math.min(e.load * 0.1, sp * dt); e.load -= a; const g = fieldAt(tA.x, tA.z); if (g) g.add(tA.x, tA.z, a, 0.7, e.mat ?? 1); } }
+  if (e.load > (e.stuck || 0) + 0.001 && e.tilt < -0.4) {
+    const pour = Math.min(e.load - (e.stuck || 0), dt * (-0.3 - e.tilt) * 3.2); e.load -= pour;
+    const uw = (Math.random() - 0.5) * 2.3; tA.x += Math.cos(e.yaw) * uw; tA.z -= Math.sin(e.yaw) * uw;
     const { tk: kamaz, lp, inBed } = bedUnder(tA, 2.75, -0.5, 4.8);
     let kill = -1e9;
     if (inBed) {
+      bedMat(kamaz, e.mat ?? 1);
       const over = kamaz.addSandLocal(clamp(lp.x, -1.05, 1.05), clamp(lp.z, 0.2, 4.2), pour);
+      spillOver(kamaz, lp, over, e.mat ?? 1);
       tB.set(clamp(lp.x, -1.1, 1.1), 0.16 + kamaz.bedF.sample(clamp(lp.x, -1.05, 1.05), clamp(lp.z, 0.2, 4.2)), clamp(lp.z, 0.2, 4.2));
       kill = kamaz.bed.localToWorld(tB).y;
       if (over > 0.002) toast("Kuzov to'ldi — qum chetdan to'kilyapti!", '#ffb74d', 'overflow', 3);
-    } else { const g = fieldAt(tA.x, tA.z); if (g) g.add(tA.x, tA.z, pour, 1.0); else addCone(tA.x, tA.z, pour * SAND_DENS); }
-    const n = 3 + Math.floor(pour * 80);
-    for (let i = 0; i < n; i++) emit(tA.x + (Math.random() - 0.5) * 2.8, tA.y - 0.1, tA.z + (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6, -1 - Math.random(), (Math.random() - 0.5) * 0.6, COL.sand, 2.5, 1, kill);
+    } else { const g = fieldAt(tA.x, tA.z); if (g) { g.add(tA.x, tA.z, pour, 1.0, e.mat ?? 1); if (Math.random() < pour * 26) { const u = (Math.random() - 0.5) * 2.6; clod(tA.x + Math.cos(e.yaw) * u, tA.y - 0.2, tA.z - Math.sin(e.yaw) * u, Math.sin(e.yaw) + (Math.random() - 0.5), -1, Math.cos(e.yaw) + (Math.random() - 0.5), e.mat ?? 1); } } else addCone(tA.x, tA.z, pour * SAND_DENS); }
+    if (pour > 0.002) { const u = (Math.random() - 0.5) * 2.4; veil(tA.x + Math.cos(e.yaw) * u, tA.y - 0.3, tA.z - Math.sin(e.yaw) * u, MAT_COL[e.mat ?? 1], 0.8, 1.6); } const n = 3 + Math.floor(pour * 160);
+    for (let i = 0; i < n; i++) emit(tA.x + (Math.random() - 0.5) * 2.8, tA.y - 0.1, tA.z + (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6, -1 - Math.random(), (Math.random() - 0.5) * 0.6, MAT_COL[e.mat ?? 1], 2.5, 1, kill);
     if (Math.random() < 0.4) puff(tA.x, tA.y - 1.2, tA.z, (Math.random() - 0.5), 0.3, (Math.random() - 0.5), COL.dust, 2.2, -0.01);
   }
 }
@@ -357,20 +417,24 @@ function forkLogic(dt) {
   const k = fork; k.forkPt.getWorldPosition(tA);
   if (!k.held) {
     if (k.forkV > 0.05) for (const b of blocks) {
-      if (b.delivered || (b.state !== 'ground' && b.state !== 'truck')) continue;
+      if (b.pipe || b.delivered || (b.state !== 'ground' && b.state !== 'truck' && b.state !== 'trl')) continue;
       const p = b.mesh.getWorldPosition(tB), lp = k.group.worldToLocal(tC.copy(p));
       if (Math.abs(lp.x) < 0.6 && lp.z > 1.25 && lp.z < 2.6 && p.y - 0.5 - tA.y > -0.45 && p.y - 0.5 - tA.y < 0.3) {
         if (b.state === 'truck') { scene.attach(b.mesh); settleTruckStones(); }
-        b.state = 'fork'; k.held = b; toast('📦 Tosh blok vilkada', '#ffd27a', 'fork', 1.5); playThud(); break;
+        if (b.state === 'trl') farm.take(b);
+        b.state = 'fork'; k.held = b; toast(`📦 ${b.pal ? b.pal.n + ' poddoni' : 'Tosh blok'} vilkada. Q — machtani orqaga eging`, '#ffd27a', 'fork', 1.5); playThud(); break;
       }
     }
     return;
   }
-  const b = k.held; b.mesh.position.set(tA.x, tA.y + 0.53, tA.z); b.mesh.rotation.set(0, k.yaw, 0);
+  const b = k.held; k.car.getWorldQuaternion(b.mesh.quaternion); b.mesh.position.set(0, 0.5, 0).applyQuaternion(b.mesh.quaternion).add(tA);
+  // machta tik yoki oldinga egilgan bo'lsa, keskin tormozda yuk vilkadan sirg'alib ketadi
+  if (k.decel > 2.4 + k.mt * 30 || k.mt < -0.05 && Math.abs(k.vf) > 1.2) { b.state = 'fall'; b.vel.set(Math.sin(k.yaw) * (k.vf + 1.6), 0.2, Math.cos(k.yaw) * (k.vf + 1.6)); b.mesh.rotation.set(0, k.yaw, 0); k.held = null; toast("⚠ Yuk vilkadan sirg'alib tushdi! Yurishdan oldin machtani orqaga eging (Q)", '#ff8a80', 'slip', 2); return; }
   if (k.forkV < -0.02) {
     const p = b.mesh.position; let sup = groundTopAt(p.x, p.z, b);
     if (kamaz.bedA < 0.2) { const lp = kamaz.bed.worldToLocal(tC.copy(p)); if (Math.abs(lp.x) < 1.35 && lp.z > 0 && lp.z < 4.3) sup = Math.max(sup, kamaz.bed.localToWorld(tB.set(lp.x, 0.16 + stackTopLocal(lp), lp.z)).y); }
-    if (p.y - 0.5 <= sup + 0.08) { b.state = 'fall'; b.vel.set(0, 0, 0); k.held = null; toast("Tosh blok qo'yildi", '#ddd', 'fork', 1.2); }
+    const ts = b.pal && farm.slotAt(p); if (ts && p.y - 0.5 <= ts.y + 0.08) { k.held = null; farm.put(b, ts.i); return; }
+    if (p.y - 0.5 <= sup + 0.08) { b.state = 'fall'; b.vel.set(0, 0, 0); b.mesh.rotation.set(0, k.yaw, 0); k.held = null; toast("Yuk qo'yildi", '#ddd', 'fork', 1.2); }
   }
 }
 
@@ -385,12 +449,20 @@ function bedUnder(p, hw, z0, z1) {
   }
   return best;
 }
+/** Kuzovga sig'magan tuproq yo'qolmaydi: borti yonidan yerga tushadi */
+function spillOver(k, lp, over, mat) {
+  if (!(over > 1e-6)) return;
+  const sd = (lp.x < 0 ? -1 : 1) * ((k.bedHW || 1.25) + 0.65), p = k.bed.localToWorld(tC.set(sd, 0, clamp(lp.z, 0.2, 4.2))), g = fieldAt(p.x, p.z);
+  if (g) g.add(p.x, p.z, over, 0.6, mat); else addCone(p.x, p.z, over * SAND_DENS);
+}
 let sandMsgAcc = 0, convMsg = false;
+/** Kuzovdagi yuk turi: bo'sh kuzovga birinchi tushgan material */
+function bedMat(k, m) { if (k.sand < 0.3) k.setMat(m); const f = k.bedF; if (f) f.mesh.material = LOAD_MAT[k.mat ?? 1]; }
 function truckLogic(dt, k = kamaz) {
   const trip = k === kamaz ? tripRef() : null, cap = k.cap(), r = k.lastR, fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
   const spillAt = (amt, side) => {
     const n = Math.min(30, 2 + Math.floor(amt * 40)); k.bed.localToWorld(tA.set(side * 1.3, 1.5, 2.2));
-    for (let i = 0; i < n; i++) emit(tA.x - fx * (Math.random() - 0.5) * 4, tA.y, tA.z - fz * (Math.random() - 0.5) * 4, k.vx * 0.6 + (Math.random() - 0.5), 0.5, k.vz * 0.6 + (Math.random() - 0.5), COL.sand, 2, 1);
+    for (let i = 0; i < n; i++) emit(tA.x - fx * (Math.random() - 0.5) * 4, tA.y, tA.z - fz * (Math.random() - 0.5) * 4, k.vx * 0.6 + (Math.random() - 0.5), 0.5, k.vz * 0.6 + (Math.random() - 0.5), MAT_COL[k.mat ?? 1], 2, 1);
   };
   if (k.bedA < 0.1) {
     const tilt = Math.max(Math.abs(k.roll) - 0.2, 0) + Math.max(Math.abs(k.pitch) - 0.28, 0);
@@ -399,7 +471,7 @@ function truckLogic(dt, k = kamaz) {
     if (k.sand > 0.05) {
       const full = k.sand / cap, mult = full > 0.8 ? 1 + (full - 0.8) * 4 : full * 1.25, rate = (tilt * 5 + bump + lat) * mult;
       if (rate > 0.01) {
-        const amt = Math.min(k.sand, rate * dt); k.sand -= amt; k.syncSand(); spillAt(amt, k.roll > 0 ? -1 : 1); if (trip) trip.spill += amt;
+        const amt = Math.min(k.sand, rate * dt); const sd = lat > 0.001 ? (r.yawRate * r.vf > 0 ? -1 : 1) : k.roll > 0 ? -1 : 1; k.bedF.shave(amt / k.dens(), sd); k.sand -= amt; spillAt(amt, sd); if (trip) trip.spill += amt;
         if (rate > 0.15) toast("⚠ Qum to'kilyapti! Sekinroq yuring!", '#ffb74d', 'spill', 3);
       }
     }
@@ -410,18 +482,24 @@ function truckLogic(dt, k = kamaz) {
       if (trip) trip.drop++; dropFromTruck(b, tA.set(k.vx + fz * sd * 2.5, 1.5, k.vz - fx * sd * 2.5)); toast("⚠ Tosh yiqilib tushdi! Kran bilan qayta orting", '#ff8a80');
     }
   }
-  if (k.bedA > 0.35) {
-    k.bed.localToWorld(tA.set(0, 0.3, -0.4));
-    const dx = tA.x - fx * 1.4, dz = tA.z - fz * 1.4;
-    if (k.sand > 0.001) {
-      const flow = Math.min(k.sand, dt * (k.bedA - 0.3) * 10); k.sand -= flow; k.syncSand();
-      const n = 4 + Math.floor(flow * 50);
-      for (let i = 0; i < n; i++) emit(tA.x + (Math.random() - 0.5) * 2, tA.y, tA.z + (Math.random() - 0.5) * 0.6, -fx * (1 + Math.random() * 2), -0.5, -fz * (1 + Math.random() * 2), COL.sand, 2, 1);
-      if (Math.random() < 0.5) puff(dx, terrainH(dx, dz) + 0.5, dz, (Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2, COL.dust, 2.5, -0.01);
-      const f = fieldAt(dx, dz); if (f) f.add(dx, dz, flow / SAND_DENS, 1.3); else addCone(dx, dz, flow);
-      if (inDepot(dx, dz)) { deliverSand(flow); sandMsgAcc += flow; if (sandMsgAcc > 2) { toast(`✅ +${fmt(sandMsgAcc * PRICE_SAND)} so'm (qum)`, '#7ee081', 'sandpay', 1.2); sandMsgAcc = 0; } }
+  const outV = k.flowBed(dt);
+  if (k.bedA > 0.35 || outV > 0) {
+    const w3 = (k.bedHW || 1.15) * 0.62; k.bed.localToWorld(tA.set(0, ...(k.tail || [0.2, -0.3])));
+    // tushish: labdan yergacha uchish vaqti, orqaga sirg'alish tezligi va mashinaning o'z tezligi
+    const fall = Math.sqrt(2 * Math.max(0.05, tA.y - terrainH(tA.x, tA.z)) / 9.8), back = 0.25 + (0.6 + 1.6 * k.bedA) * fall, dx = tA.x - fx * back + k.vx * fall, dz = tA.z - fz * back + k.vz * fall;
+    if (outV > 0) {
+      const flow = outV * k.dens(), m = k.mat ?? 1, q = [...k.bedF.out];
+      const n = Math.min(48, 3 + Math.floor(outV * 170)); for (const q of [-1, 0, 1]) veil(tA.x - fx * 0.6 + fz * q * w3, tA.y - 0.2, tA.z - fz * 0.6 - fx * q * w3, MAT_COL[m], 1, 1.4);
+      for (let i = 0; i < n; i++) { const u = (Math.random() - 0.5) * 2 * w3 * 1.4; emit(tA.x + fz * u, tA.y + Math.random() * 0.25, tA.z - fx * u, k.vx - fx * (0.8 + Math.random() * 1.6), -0.4, k.vz - fz * (0.8 + Math.random() * 1.6), MAT_COL[m], 2, 1); }
+      if (Math.random() < 0.15 + outV * 9) puff(dx, terrainH(dx, dz) + 0.4, dz, (Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2, COL.dust, 2.5, -0.01);
+      for (let c = 0; c < 3; c++) { if (q[c] <= 0) continue; const u = (c - 1) * w3, px = dx + fz * u, pz = dz - fx * u, f = fieldAt(px, pz); if (f) f.add(px, pz, q[c], 0.75, m); else addCone(px, pz, q[c] * k.dens()); }
+      for (let c = 0; c < 2; c++) if (Math.random() < outV * 28) { const u = (Math.random() - 0.5) * 2.4 * w3; clod(tA.x + fz * u, tA.y + 0.2, tA.z - fx * u, k.vx - fx * (1 + Math.random() * 1.6), -0.4, k.vz - fz * (1 + Math.random() * 1.6), m, 1.2); }
+      const soil = (k.mat ?? 1) !== M_SAND && k.mat !== M_GRAVEL;
+      if (soil) { if (inDepot(dx, dz)) toast(`⚠ Ombor faqat qum va shag'al oladi, bu — ${MAT_NAME[k.mat]}`, '#ff8a80', 'wrongmat', 3); }
+      else if (inDepot(dx, dz)) { deliverSand(flow); sandMsgAcc += flow; if (sandMsgAcc > 2) { toast(`✅ +${fmt(sandMsgAcc * PRICE_SAND)} so'm (qum)`, '#7ee081', 'sandpay', 1.2); sandMsgAcc = 0; } }
       else if (!inQuarry(dx, dz) && !site.inSite(dx, dz)) { if (trip) trip.spill += flow; toast("⚠ Qum ombordan tashqarida to'kilyapti!", '#ff8a80', 'wrongdump', 3); }
     }
+    if (k.choked && k.sand > 0.3 && k === active) toast("⬆ Uyum kuzov labigacha yetdi — sekin oldinga yuring", '#ffd27a', 'choke', 4);
     for (const b of k.stones()) { b.mesh.position.z -= dt * 2.4 * (k.bedA - 0.3); if (b.mesh.position.z < -0.4) dropFromTruck(b, tB.set(k.vx - fx * 2, 0, k.vz - fz * 2)); }
   }
   if (k.bedA < 0.05 && k.sand < 0.05 && sandMsgAcc > 0.01) { toast(`✅ +${fmt(sandMsgAcc * PRICE_SAND)} so'm (qum)`, '#7ee081'); sandMsgAcc = 0; save(); }
@@ -438,12 +516,26 @@ function truckLogic(dt, k = kamaz) {
   } else convMsg = false;
 }
 
+/* Avto-tekislash: qoziqlar bilan balandlik/qiyalik beriladi, otval shu chiziqni o'zi ushlab turadi (haqiqiy qurilishdagi lazerli nivelir kabi) */
+function gradeToggle() {
+  if (active === exc) { exc.setAuto(!exc.auto); toast(exc.auto ? "📐 Tekislash yordamchisi: cho'michni yerga qo'yib, dastani torting — uch bir sathda yuradi" : "Tekislash yordamchisi o'chdi", exc.auto ? '#7ee081' : '#ddd', 'grade', 3); return; }
+  if (active !== dozer) return; dozer.setAuto(!dozer.auto);
+  toast(dozer.auto ? `📐 Avto-tekislash: ${dozer.gradeText()}` : "Avto-tekislash o'chdi — otval qo'lda", dozer.auto ? '#7ee081' : '#ddd', 'grade', 2);
+}
+function vibToggle() { if (active !== roller) return; roller.vib = !roller.vib; toast(roller.vib ? '📳 Titratish yoqildi — sekin yuring' : "Titratish o'chdi", roller.vib ? '#7ee081' : '#ddd', 'vib', 0.5); }
+/** Ko'priklararo va g'ildiraklararo blokirovka: loyda tortadi, lekin burilish qiyinlashadi */
+function lockToggle() { if (active !== kamaz && !isHauler(active)) return; active.lock = !active.lock; toast(active.lock ? "🔒 Ko'prik blokirovkasi yoqildi: loyda kuchli, burilish qiyin" : "🔓 Blokirovka o'chdi", active.lock ? '#7ee081' : '#ddd', 'lock', 0.5); }
+function pegPlant() {
+  if (active !== dozer) return; const n = dozer.plantPeg();
+  toast(n === 1 ? "📍 1-qoziq: shu balandlik. Yo'lning narigi uchiga borib yana P bosing" : `📍 2-qoziq: ${dozer.gradeText()}. J — avto-tekislash`, '#ffd27a', 'peg', 4);
+}
 function towVehicle(v) {
   if (v === kamaz) {
     for (const b of kamaz.stones()) { scene.attach(b.mesh); b.state = 'fall'; b.vel.set(0, 0, 0); b.mesh.position.set(YARD[0].x + (Math.random() - 0.5) * 3, 6, YARD[0].z - 4); }
     kamaz.sand = 0; kamaz.syncSand(); kamaz.bedA = 0; kamaz.fuel = Math.max(kamaz.fuel, 35);
   }
-  if (v === adt) { adt.sand = 0; adt.syncSand(); adt.bedA = 0; adt.fuel = Math.max(adt.fuel, 35); }
+  if (isHauler(v)) { v.sand = 0; v.syncSand(); v.bedA = 0; v.fuel = Math.max(v.fuel, 35); }
+  if (v === tractor) farm.reset(); if (v === fork && fork.held) { fork.held.state = 'fall'; fork.held = null; }
   if (v === crane && crane.held) { crane.held.state = 'fall'; crane.held = null; }
   if (v === kamaz) trip = null;
   if (v === fura) timber.toPile();
@@ -513,11 +605,23 @@ const keys = {}, joy = { x: 0, y: 0 };
 const BLOCK = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab']);
 addEventListener('keydown', e => {
   if (BLOCK.has(e.code)) e.preventDefault();
-  if (!started) return;
+  if (e.code === 'Escape' && !e.repeat) { if (!$('jobs').classList.contains('hide')) return $('jobs').classList.add('hide'); if (!$('garage').classList.contains('hide')) return $('garage').classList.add('hide'); return Menu.toggle(); }
+  if (!started || Menu.open) return;
   keys[e.code] = true; if (e.repeat) return;
   const dg = /^Digit([0-9])$/.exec(e.code); if (dg) setActive(dg[1] === '0' ? 9 : +dg[1] - 1);
+  if (e.code === 'Minus') setActive(10);
+  if (e.code === 'Equal') setActive(11);
+  if (e.code === 'KeyX' && active === roller) vibToggle();
+  if (e.code === 'KeyX' && active === fura) timber.strap();
+  if (e.code === 'KeyX' && active === crane) ohmToggle();
+  if (e.code === 'KeyE' && active === tractor) farm.toggle();
+  if (e.code === 'KeyU' && active === tractor) farm.unload();
+  if (e.code === 'KeyO') lockToggle();
+  if (e.code === 'KeyJ') gradeToggle();
+  if (e.code === 'KeyP') pegPlant();
   if (e.code === 'Tab') setActive((vehicles.indexOf(active) + 1) % vehicles.length);
   if (e.code === 'Space' && active === crane) hookToggle();
+  if (e.code === 'Space' && active === exc) { if (!Pipes.sling(exc) && Pipes.list.some(b => Math.hypot(b.mesh.position.x - exc.x, b.mesh.position.z - exc.z) < 14)) toast("Cho'mich uchini quvur ustiga keltiring", '#ffd27a', 'sling', 2); }
   if (e.code === 'Space' && active === loader) timber.grip();
   if (e.code === 'KeyU' && active === fura) timber.unload();
   if (e.code === 'KeyK') towToggle();
@@ -525,26 +629,27 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyV') toggleCam();
   if (e.code === 'KeyH') toggleHelp();
   if (e.code === 'KeyG') openGarage();
+  if (e.code === 'KeyL') $('jobs').classList.contains('hide') ? openJobs() : $('jobs').classList.add('hide');
   if (e.code === 'KeyT') towVehicle(active);
   if (e.code === 'KeyM') toggleSound();
   if (e.code === 'KeyB') toggleMap();
   if (e.code === 'KeyN') horn();
 });
-addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Space' && (active === kamaz || active === fura || active === adt)) airBrake(); });
+addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Space' && (active === kamaz || active === fura || isHauler(active))) airBrake(); });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 function readInput(v) {
   const b = c => keys[c] ? 1 : 0;
   const inp = { x: b('KeyD') - b('KeyA') + joy.x, y: b('KeyW') - b('KeyS') + joy.y, brake: !!keys.Space, dumpUp: !!keys.KeyX, dumpDown: !!keys.KeyZ,
     swing: b('ArrowLeft') - b('ArrowRight'), boom: b('ArrowUp') - b('ArrowDown'), stick: b('KeyF') - b('KeyR'), bucket: b('KeyQ') - b('KeyE'),
     cable: b('KeyF') - b('KeyR'), tele: b('KeyE') - b('KeyQ'), rot: b('KeyE') - b('KeyQ'), blade: 0 };
-  if (v === dozer) { inp.blade = b('ArrowUp') - b('ArrowDown'); inp.x += b('ArrowRight') - b('ArrowLeft'); }
-  if (v === kamaz || v === fura || v === tractor || v === adt) { inp.x += b('ArrowRight') - b('ArrowLeft'); inp.y += b('ArrowUp') - b('ArrowDown'); }
-  if (v !== kamaz && v !== fura && v !== tractor && v !== adt) inp.brake = false;
+  if (v === dozer) { inp.blade = b('ArrowUp') - b('ArrowDown'); inp.ang = b('KeyQ') - b('KeyE'); inp.tilt = b('KeyF') - b('KeyR'); inp.rip = b('KeyZ') - b('KeyX'); inp.x += b('ArrowRight') - b('ArrowLeft'); }
+  if (v === kamaz || v === fura || v === tractor || v === roller || isHauler(v)) { inp.x += b('ArrowRight') - b('ArrowLeft'); inp.y += b('ArrowUp') - b('ArrowDown'); }
+  if (v !== kamaz && v !== fura && v !== tractor && v !== roller && !isHauler(v)) inp.brake = false;
   inp.x = clamp(inp.x, -1, 1); inp.y = clamp(inp.y, -1, 1); return inp;
 }
 
 /* ---------------- Kamera ---------------- */
-const cam = { yaw: 0, pitch: 0.32, zoom: 1, yawOff: 0, mode: 'orbit', lookYaw: 0, lookPitch: 0, t: new THREE.Vector3() };
+const cam = { k: 1, yaw: 0, pitch: 0.32, zoom: 1, yawOff: 0, mode: 'orbit', lookYaw: 0, lookPitch: 0, t: new THREE.Vector3() };
 const ptrs = new Map(); let pinch0 = 0;
 canvas.addEventListener('pointerdown', e => { ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.setPointerCapture(e.pointerId); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); } });
 canvas.addEventListener('pointermove', e => {
@@ -554,8 +659,8 @@ canvas.addEventListener('pointermove', e => {
     if (pinch0) cam.zoom = clamp(cam.zoom * pinch0 / d, 0.35, 2.6); pinch0 = d; return;
   }
   const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-  if (cam.mode === 'cab') { cam.lookYaw = clamp(cam.lookYaw - dx * 0.005, -2.4, 2.4); cam.lookPitch = clamp(cam.lookPitch - dy * 0.004, -1, 0.8); }
-  else { cam.yawOff -= dx * 0.006; cam.pitch = clamp(cam.pitch + dy * 0.004, 0.04, 1.35); }
+  if (cam.mode === 'cab') { cam.lookYaw = clamp(cam.lookYaw - dx * 0.005 * SET.sens, -2.4, 2.4); cam.lookPitch = clamp(cam.lookPitch - dy * 0.004 * SET.sens * (SET.invY ? -1 : 1), -1, 0.8); }
+  else { cam.yawOff -= dx * 0.006 * SET.sens; cam.pitch = clamp(cam.pitch + dy * 0.004 * SET.sens * (SET.invY ? -1 : 1), 0.04, 1.35); }
 });
 const endPtr = e => { ptrs.delete(e.pointerId); pinch0 = 0; };
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
@@ -563,121 +668,100 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); cam.zoom = clamp(cam
 canvas.addEventListener('dblclick', () => { cam.yawOff = 0; cam.lookYaw = 0; cam.lookPitch = 0; });
 function toggleCam() { cam.mode = cam.mode === 'orbit' ? 'cab' : 'orbit'; cam.lookYaw = 0; cam.lookPitch = 0; toast(cam.mode === 'cab' ? '🎥 Kabina ichidan' : '🎥 Tashqaridan', '#ddd', 'cam', 0.3); }
 $('camBtn').onclick = toggleCam;
+/** Kamera baland bino ichiga tushsa, masofaning qancha qismi ochiq (0.05…1); qolgani — kamera tepaga ko'tariladi */
+function camClear(full) {
+  const cp = Math.cos(cam.pitch), dx = -Math.sin(cam.yaw) * cp * full, dz = -Math.cos(cam.yaw) * cp * full, dy = Math.sin(cam.pitch) * full, o = cam.t; let k = 1;
+  for (const [x, z, w, d, h] of TALL) {
+    const hw = w / 2 + 0.4, hd = d / 2 + 0.4; if (Math.abs(o.x - x) < hw && Math.abs(o.z - z) < hd) continue;
+    let a = 0, b = 1;
+    for (const [p, q, e] of [[o.x - x, dx, hw], [o.z - z, dz, hd]]) { if (Math.abs(q) < 1e-6) { if (Math.abs(p) > e) a = 2; continue; } const u = (-e - p) / q, v = (e - p) / q; a = Math.max(a, Math.min(u, v)); b = Math.min(b, Math.max(u, v)); }
+    if (a < b && o.y + dy * a < h - 1.6) k = Math.min(k, a);
+  }
+  return clamp(k * 0.97, 0.05, 1);
+}
+function sunAt() { sun.position.copy(cam.t).addScaledVector(SUN_DIR, 160); sun.target.position.copy(cam.t); }
 function updateCamera(dt, first) {
+  if (!started && !first) { cam.t.copy(Menu.camera(dt)); uFoc.value = 0; sunAt(); return; } Menu.camOff();
   const v = active;
   const cabOn = cam.mode === 'cab';
   if (MAT.glass.opacity !== (cabOn ? 0.12 : 0.55)) { MAT.glass.opacity = cabOn ? 0.12 : 0.55; MAT.glass.color.setHex(cabOn ? 0x6a7c88 : 0x0b141c); }
+  MAT.cabGlass.opacity = cabOn ? 0.07 : 0.3; MAT.cabGlass.envMapIntensity = cabOn ? 0.35 : 1.5;
   if (cabOn) {
     const cv = v.cabView(), fr = cv.frame; fr.updateMatrixWorld(true);
-    const hb = headBob(v, dt || 1 / 60);
+    const hb = headBob(v, dt || 1 / 60); if (!SET.shake) hb.x = hb.y = hb.z = hb.roll = 0;
     const pos = fr.localToWorld(tA.set(cv.pos[0] + hb.x, cv.pos[1] + hb.y, cv.pos[2] + hb.z));
     const yy = cam.lookYaw, pp = cam.lookPitch + cv.pitch;
     tB.set(Math.sin(yy) * Math.cos(pp), Math.sin(pp), Math.cos(yy) * Math.cos(pp)).transformDirection(fr.matrixWorld);
     camera.up.set(0, 1, 0).applyAxisAngle(tB, hb.roll);
-    camera.position.copy(pos); camera.lookAt(tC.copy(pos).add(tB)); camera.up.set(0, 1, 0);
-    if (camera.near !== 0.03) { camera.near = 0.03; camera.updateProjectionMatrix(); }
+    camera.position.copy(pos); camera.lookAt(tC.copy(pos).add(tB)); camera.up.set(0, 1, 0); uFoc.value = 0;
+    if (camera.near !== 0.03 || camera.fov !== SET.cabFov) { camera.near = 0.03; camera.fov = SET.cabFov; camera.updateProjectionMatrix(); }
     cam.t.copy(pos);
   } else {
-    if (camera.near !== 0.1) { camera.near = 0.1; camera.updateProjectionMatrix(); }
+    if (camera.near !== 0.1 || camera.fov !== SET.fov) { camera.near = 0.1; camera.fov = SET.fov; camera.updateProjectionMatrix(); }
     camera.up.set(0, 1, 0);
     tA.set(v.group.position.x, v.group.position.y + v.camH, v.group.position.z);
     if (first) cam.t.copy(tA); else cam.t.lerp(tA, 1 - Math.exp(-7 * dt));
     let d = v.yaw + v.swing + cam.yawOff - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
     cam.yaw += first ? d : d * (1 - Math.exp(-3 * dt));
-    const dist = v.camD * cam.zoom, cp = Math.cos(cam.pitch);
-    camera.position.set(cam.t.x - Math.sin(cam.yaw) * cp * dist, cam.t.y + Math.sin(cam.pitch) * dist, cam.t.z - Math.cos(cam.yaw) * cp * dist);
+    const full = v.camD * cam.zoom, want = camClear(full);
+    cam.k = first ? want : cam.k + (want - cam.k) * (1 - Math.exp(-(want < cam.k ? 14 : 2.5) * dt));
+    const sh = 0.75 + 0.25 * cam.k, dist = full * sh, pit = Math.max(cam.pitch, Math.min(1.45, Math.acos(clamp(Math.cos(cam.pitch) * cam.k / sh, 0, 1)))), cp = Math.cos(pit);
+    camera.position.set(cam.t.x - Math.sin(cam.yaw) * cp * dist, cam.t.y + Math.sin(pit) * dist, cam.t.z - Math.cos(cam.yaw) * cp * dist);
     const gy = terrainH(camera.position.x, camera.position.z) + 1.2; if (camera.position.y < gy) camera.position.y = gy;
-    camera.lookAt(cam.t);
+    camera.lookAt(cam.t); uFoc.value = camera.position.distanceTo(cam.t);
   }
   sky.position.copy(camera.position); clouds.position.copy(camera.position);
   sun.position.copy(cam.t).addScaledVector(SUN_DIR, 160); sun.target.position.copy(cam.t);
 }
 
 /* ---------------- Ovoz ---------------- */
-let actx = null, master, engOsc, engOsc2, engGain, lfo, hydOsc, hydGain, rainGain, beepGain, soundOn = true;
-function noiseBuf(sec) { const b = actx.createBuffer(1, actx.sampleRate * sec, actx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; }
-function initAudio() {
-  if (actx) return;
-  try {
-    actx = new (window.AudioContext || window.webkitAudioContext)();
-    master = actx.createGain(); master.gain.value = 0.7; master.connect(actx.destination);
-    const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520; lp.connect(master);
-    engGain = actx.createGain(); engGain.gain.value = 0; engGain.connect(lp);
-    engOsc = actx.createOscillator(); engOsc.type = 'sawtooth'; engOsc.connect(engGain); engOsc.start();
-    engOsc2 = actx.createOscillator(); engOsc2.type = 'square'; const g2 = actx.createGain(); g2.gain.value = 0.5; engOsc2.connect(g2); g2.connect(engGain); engOsc2.start();
-    lfo = actx.createOscillator(); lfo.frequency.value = 12; const lg = actx.createGain(); lg.gain.value = 0.03; lfo.connect(lg); lg.connect(engGain.gain); lfo.start();
-    const rumble = actx.createBufferSource(); rumble.buffer = noiseBuf(2); rumble.loop = true; const rf = actx.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 160; const rg = actx.createGain(); rg.gain.value = 0.35; rumble.connect(rf); rf.connect(rg); rg.connect(engGain); rumble.start();
-    hydGain = actx.createGain(); hydGain.gain.value = 0; hydGain.connect(master);
-    hydOsc = actx.createOscillator(); hydOsc.type = 'triangle'; hydOsc.frequency.value = 180; hydOsc.connect(hydGain); hydOsc.start();
-    const noise = actx.createBufferSource(); noise.buffer = noiseBuf(2); noise.loop = true;
-    const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2500; bp.Q.value = 0.4;
-    rainGain = actx.createGain(); rainGain.gain.value = 0; noise.connect(bp); bp.connect(rainGain); rainGain.connect(master); noise.start();
-    beepGain = actx.createGain(); beepGain.gain.value = 0; beepGain.connect(master);
-    const bo = actx.createOscillator(); bo.type = 'square'; bo.frequency.value = 1150; const bf = actx.createGain(); bf.gain.value = 0.06; bo.connect(bf); bf.connect(beepGain); bo.start();
-  } catch { actx = null; }
-}
-function burst(freq, type, dur, vol, delay = 0) {
-  if (!actx || !soundOn) return;
-  const s = actx.createBufferSource(); s.buffer = noiseBuf(dur);
-  const f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq;
-  const g = actx.createGain(); const t = actx.currentTime + delay; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  s.connect(f); f.connect(g); g.connect(master); s.start(t);
-}
-const thunder = () => burst(160, 'lowpass', 2.5, 0.9, 0.6 + Math.random());
-const airBrake = () => { if (Math.abs(active.vf) < 1.5) burst(3500, 'highpass', 0.6, 0.18); };
-const playThud = () => burst(220, 'lowpass', 0.35, 0.5);
-function horn() {
-  if (!actx || !soundOn) return; const at = actx.currentTime, g = actx.createGain(), f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1800;
-  g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.22, at + 0.03); g.gain.setValueAtTime(0.22, at + 0.55); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.75);
-  for (const fr of active === dozer ? [196, 247] : [311, 392]) { const o = actx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = fr; o.connect(f); o.start(at); o.stop(at + 0.8); }
-  f.connect(g); g.connect(master);
-}
-function toggleSound() { soundOn = !soundOn; $('sndBtn').textContent = soundOn ? '🔊' : '🔇'; if (master) master.gain.value = soundOn ? 0.7 : 0; }
+const thunder = SND.thunder, playCrack = SND.crack, initAudio = SND.initAudio, burst = SND.burst;
+const airBrake = () => { if (Math.abs(active.vf) < 1.5) SND.airBrake(); };
+const playThud = (v = 1) => SND.thud(v);
+const horn = far => SND.horn(active.name, far === true);
+function uiTick() { burst(2400, 'bandpass', 0.025, 0.12); }
+function toggleSound() { SND.setSound(!SND.A.on); $('sndBtn').textContent = SND.A.on ? '🔊' : '🔇'; }
 $('sndBtn').onclick = toggleSound;
-function updateAudio(rainI, t) {
-  if (!actx) return;
-  const at = actx.currentTime, v = active, sp = Math.abs(v.vf || v.spd || 0), rpm = 34 + sp * 2.4 + v.thr * 24;
-  engOsc.frequency.setTargetAtTime(rpm, at, 0.1); engOsc2.frequency.setTargetAtTime(rpm / 2, at, 0.1); lfo.frequency.setTargetAtTime(rpm / 3, at, 0.1);
-  engGain.gain.setTargetAtTime(0.05 + v.thr * 0.08 + v.arm * 0.03, at, 0.1);
-  hydGain.gain.setTargetAtTime(v.arm ? 0.022 : 0, at, 0.08); hydOsc.frequency.setTargetAtTime(v.arm ? 210 : 150, at, 0.2);
-  rainGain.gain.setTargetAtTime(rainI * 0.22, at, 0.3);
-  const rev = (v === kamaz || v === crane || v === fura || v === wl || v === fork || v === tractor || v === adt) && v.vf < -0.3 || ((v === exc || v === dozer || v === loader) && v.spd < -0.3);
-  beepGain.gain.setTargetAtTime(rev && (t % 1) < 0.5 ? 1 : 0, at, 0.01);
-}
+let carT = 1, carN = null, carP = new Map();
+function nearCar(dt) { carT += dt; if (carT < 0.2) return carN; let b = null, i = 0; carCols((x, z) => { const k = i++; if (k & 1) return; const p = carP.get(k), s = p ? Math.hypot(x - p[0], z - p[1]) / carT : 0; carP.set(k, [x, z]); const d = Math.hypot(x - camera.position.x, z - camera.position.z); if (!b || d < b[0]) b = [d, s]; }); carT = 0; return carN = b; }
 
 /* ---------------- HUD ---------------- */
 const HELP = {
+  Katok: `<h4>🛞 Katok</h4><kbd>W</kbd>/<kbd>S</kbd> — yurish, <kbd>A</kbd>/<kbd>D</kbd> — burilish, <kbd>Space</kbd> — tormoz<br><kbd>X</kbd> — titratishni yoqish / o'chirish<br><small>Bo'sh tuproqni titratib 2–3 marta bosing. Tuproqni yarim metrdan yupqa qatlamlab yoying: qalin qatlamning tubi zichlanmaydi. Botqoq loy zichlanmaydi — avval qurisin</small>`,
   Kamaz: `<h4>🚛 Kamaz</h4><kbd>W</kbd>/<kbd>S</kbd> yoki <kbd>↑</kbd>/<kbd>↓</kbd> — gaz / orqaga<br><kbd>A</kbd>/<kbd>D</kbd> yoki <kbd>←</kbd>/<kbd>→</kbd> — rul<br><kbd>Space</kbd> — tormoz<br><kbd>X</kbd> — kuzovni ko'tarish (to'kish), <kbd>Z</kbd> — tushirish`,
-  Ekskavator: `<h4>🚜 Ekskavator</h4><kbd>W</kbd>/<kbd>S</kbd> — yurish, <kbd>A</kbd>/<kbd>D</kbd> — burilish<br><kbd>←</kbd>/<kbd>→</kbd> — kabinani aylantirish<br><kbd>↑</kbd>/<kbd>↓</kbd> — strelani ko'tarish / tushirish<br><kbd>R</kbd>/<kbd>F</kbd> — dastani uzatish / tortish<br><kbd>Q</kbd> — cho'mich bilan olish, <kbd>E</kbd> — to'kish`,
-  Kran: `<h4>🏗️ Kran</h4><kbd>W</kbd>/<kbd>S</kbd>, <kbd>A</kbd>/<kbd>D</kbd> — haydash<br><kbd>←</kbd>/<kbd>→</kbd> — aylantirish, <kbd>↑</kbd>/<kbd>↓</kbd> — strela<br><kbd>E</kbd>/<kbd>Q</kbd> — strelani uzaytirish / qisqartirish<br><kbd>R</kbd>/<kbd>F</kbd> — trosni ko'tarish / tushirish<br><kbd>Space</kbd> — toshni ilish / qo'yib yuborish<br><small>Strela ishlatilganda tayanchlar avtomatik tushadi</small>`,
-  Buldozer: `<h4>🚧 Buldozer</h4><kbd>W</kbd>/<kbd>S</kbd> — yurish, <kbd>A</kbd>/<kbd>D</kbd> — burilish<br><kbd>↑</kbd>/<kbd>↓</kbd> — otvalni ko'tarish / tushirish<br>Otvalni tushirib oldinga yuring — tuproq surilib to'planadi<br>Daraxtga tirab yursangiz — yiqiladi, xarsanglarni surasiz<br><small>Qurilish maydonida nivelir nuqtalari: 🟢 me'yor, 🔴 kesing, 🔵 to'ldiring</small>`,
-  Lesovoz: `<h4>🚚 Lesovoz</h4><kbd>W</kbd>/<kbd>S</kbd> — gaz / orqaga, <kbd>A</kbd>/<kbd>D</kbd> — rul, <kbd>Space</kbd> — tormoz<br><kbd>U</kbd> — lesopilkada xodalarni tushirish<br><small>O'rmon xo'jaligida yog'och krani ortib beradi. Botqoqda yuklangan fura botib qolishi mumkin!</small>`,
-  'Frontal yuklagich': `<h4>🪣 Frontal yuklagich</h4><kbd>W</kbd>/<kbd>S</kbd> — yurish, <kbd>A</kbd>/<kbd>D</kbd> — rul (sharnirli rama)<br><kbd>↑</kbd>/<kbd>↓</kbd> — strelani ko'tarish / tushirish<br><kbd>Q</kbd> — cho'michni bukish (olish), <kbd>E</kbd> — to'kish<br><small>Cho'michni yerga tushirib uyumga haydang — qum to'ladi. Kamaz ustiga ko'tarib <kbd>E</kbd> bilan to'king</small>`,
+  Ekskavator: `<h4>🚜 Ekskavator</h4><kbd>W</kbd>/<kbd>S</kbd> — yurish, <kbd>A</kbd>/<kbd>D</kbd> — burilish<br><kbd>←</kbd>/<kbd>→</kbd> — kabinani aylantirish<br><kbd>↑</kbd>/<kbd>↓</kbd> — strelani ko'tarish / tushirish<br><kbd>R</kbd>/<kbd>F</kbd> — dastani uzatish / tortish<br><kbd>Q</kbd> — cho'mich bilan olish, <kbd>E</kbd> — to'kish<br><kbd>Space</kbd> — beton quvurni zanjirga osish / qo'yish, <kbd>&lt;</kbd>/<kbd>&gt;</kbd> — quvurni burish<br><kbd>J</kbd> — tekislash yordamchisi: dastani tortsangiz, cho'mich uchi bir sathda yuradi<br><small>Strelani yerga bossangiz, mashinaning oldi ko'tariladi — botgan joydan chiqishda yordam beradi. To'la cho'mich yoki cho'mich orqasi bilan yerni tekislang. Og'ir yuk uzoq qulochda sekin ko'tariladi</small>`,
+  Kran: `<h4>🏗️ Kran</h4><kbd>W</kbd>/<kbd>S</kbd>, <kbd>A</kbd>/<kbd>D</kbd> — haydash<br><kbd>←</kbd>/<kbd>→</kbd> — aylantirish, <kbd>↑</kbd>/<kbd>↓</kbd> — strela<br><kbd>E</kbd>/<kbd>Q</kbd> — strelani uzaytirish / qisqartirish<br><kbd>R</kbd>/<kbd>F</kbd> — trosni ko'tarish / tushirish<br><kbd>Space</kbd> — tosh yoki quvurni ilish / qo'yish, <kbd>&lt;</kbd>/<kbd>&gt;</kbd> — quvurni burish<br><kbd>X</kbd> — yuk himoyasini o'chirish / yoqish<br><small>Strela ishlatilganda tayanchlar avtomatik tushadi. Yuk qancha uzoqda bo'lsa, kran shuncha kam ko'taradi. Himoya o'chirilsa, ortiqcha yukda kran ag'dariladi</small>`,
+  Buldozer: `<h4>🚧 Buldozer</h4><kbd>W</kbd>/<kbd>S</kbd> — yurish, <kbd>A</kbd>/<kbd>D</kbd> — burilish<br><kbd>↑</kbd>/<kbd>↓</kbd> — otvalni ko'tarish / tushirish<br><kbd>Q</kbd>/<kbd>E</kbd> — otvalni chapga / o'ngga burish (tuproq yonga oqadi)<br><kbd>R</kbd>/<kbd>F</kbd> — otvalni chapga / o'ngga qiyshaytirish (ariq ochish)<br><kbd>Z</kbd>/<kbd>X</kbd> — riperni tushirish / ko'tarish: loy va toshloq qatlamni yumshatadi<br>Otvalni tushirib oldinga yuring — tuproq surilib to'planadi<br>Daraxtga tirab yursangiz — yiqiladi, xarsanglarni surasiz<br><small>Qurilish maydonida nivelir nuqtalari: 🟢 me'yor, 🔴 kesing, 🔵 to'ldiring</small><br><kbd>P</kbd> — tekislash qozig'i (2 tasi = qiyalik), <kbd>J</kbd> — otvalni avtomatik ushlash`,
+  Lesovoz: `<h4>🚚 Lesovoz</h4><kbd>W</kbd>/<kbd>S</kbd> — gaz / orqaga, <kbd>A</kbd>/<kbd>D</kbd> — rul, <kbd>Space</kbd> — tormoz<br><kbd>U</kbd> — lesopilkada xodalarni tushirish, <kbd>X</kbd> — yukni bog'lash / yechish<br><small>O'rmon xo'jaligida yog'och krani ortib beradi. Botqoqda yuklangan fura botib qolishi mumkin!</small>`,
+  'Frontal yuklagich': `<h4>🪣 Frontal yuklagich</h4><kbd>W</kbd>/<kbd>S</kbd> — yurish, <kbd>A</kbd>/<kbd>D</kbd> — rul (sharnirli rama)<br><kbd>↑</kbd>/<kbd>↓</kbd> — strelani ko'tarish / tushirish<br><kbd>Q</kbd> — cho'michni bukish (olish), <kbd>E</kbd> — to'kish, <kbd>X</kbd> — silkitish<br><small>Cho'michni yerga tushirib uyumga haydang, kirgan sari strelani ozgina ko'taring. Loy yopishib qolsa, silkiting. Kamaz ustiga ko'tarib <kbd>E</kbd> bilan to'king</small>`,
+  'Karyer samosvali': `<h4>⛏️ Karyer samosvali</h4><kbd>W</kbd>/<kbd>S</kbd> yoki <kbd>↑</kbd>/<kbd>↓</kbd> — gaz / orqaga<br><kbd>A</kbd>/<kbd>D</kbd> — rul, <kbd>Space</kbd> — tormoz<br><kbd>X</kbd> — kuzovni ko'tarish, <kbd>Z</kbd> — tushirish<br><small>36 t sig'im — eng katta yuk. Og'ir va sekin: yumshoq loyda botadi, avval buldozer bilan yo'l tekislang</small>`,
   Samosval: `<h4>🚚 Sharnirli samosval (6×6)</h4><kbd>W</kbd>/<kbd>S</kbd> yoki <kbd>↑</kbd>/<kbd>↓</kbd> — gaz / orqaga<br><kbd>A</kbd>/<kbd>D</kbd> — rul (rama o'rtasidan bukiladi), <kbd>Space</kbd> — tormoz<br><kbd>X</kbd> — kuzovni ko'tarish, <kbd>Z</kbd> — tushirish<br><small>22 t sig'im, olti g'ildirak — loy va qiyalikda Kamazdan yaxshi yuradi. Ekskavator yoki frontal yuklagich bilan orting</small>`,
-  Traktor: `<h4>🌾 Traktor</h4><kbd>W</kbd>/<kbd>S</kbd> yoki <kbd>↑</kbd>/<kbd>↓</kbd> — gaz / orqaga<br><kbd>A</kbd>/<kbd>D</kbd> yoki <kbd>←</kbd>/<kbd>→</kbd> — rul, <kbd>Space</kbd> — tormoz<br><small>Katta g'ildiraklar loyda yaxshi yuradi. Botib qolgan texnikani <kbd>K</kbd> — tros bilan torting</small>`,
-  Avtopogruzchik: `<h4>📦 Avtopogruzchik</h4><kbd>W</kbd>/<kbd>S</kbd> — yurish, <kbd>A</kbd>/<kbd>D</kbd> — rul (orqa g'ildiraklar)<br><kbd>↑</kbd>/<kbd>↓</kbd> — vilkalarni ko'tarish / tushirish<br><small>Vilkani tosh blok ostiga kiritib ko'taring, Kamaz kuzoviga olib borib tushiring</small>`,
+  Traktor: `<h4>🌾 Traktor</h4><kbd>W</kbd>/<kbd>S</kbd> yoki <kbd>↑</kbd>/<kbd>↓</kbd> — gaz / orqaga<br><kbd>A</kbd>/<kbd>D</kbd> yoki <kbd>←</kbd>/<kbd>→</kbd> — rul, <kbd>Space</kbd> — tormoz<br><kbd>E</kbd> — asbobni ulash / uzish, <kbd>Z</kbd>/<kbd>X</kbd> — osmani tushirish / ko'tarish<br><kbd>U</kbd> — tirkamadagi poddonlarni do'konda tushirish<br><small>Dalani omoch bilan haydang, seyalka bilan eking, bug'doy pishgach o'rgich bilan yig'ing. Botib qolgan texnikani <kbd>K</kbd> — tros bilan torting</small>`,
+  Avtopogruzchik: `<h4>📦 Avtopogruzchik</h4><kbd>W</kbd>/<kbd>S</kbd> — yurish, <kbd>A</kbd>/<kbd>D</kbd> — rul (orqa g'ildiraklar)<br><kbd>↑</kbd>/<kbd>↓</kbd> — vilkalarni ko'tarish / tushirish<br><kbd>Q</kbd>/<kbd>E</kbd> — machtani orqaga / oldinga egish<br><small>Vilkani poddon ostiga kiritib ko'taring, machtani orqaga eging va traktor tirkamasiga yoki Kamazga qo'ying. Machta tik bo'lsa, keskin tormozda yuk tushib ketadi</small>`,
   "Yog'och krani": `<h4>🦾 Yog'och krani</h4><kbd>W</kbd>/<kbd>S</kbd>, <kbd>A</kbd>/<kbd>D</kbd> — yurish<br><kbd>←</kbd>/<kbd>→</kbd> — aylantirish, <kbd>↑</kbd>/<kbd>↓</kbd> — strela<br><kbd>R</kbd>/<kbd>F</kbd> — dasta, <kbd>Q</kbd>/<kbd>E</kbd> — changakni burish<br><kbd>Space</kbd> — changakni yopish (ushlash) / ochish`
 };
 function toggleHelp(on) { const h = $('help'), v = on ?? h.classList.contains('hide'); h.classList.toggle('hide', !v); $('helpBtn').innerHTML = v ? '✖ Yopish<kbd>H</kbd>' : '❔ Boshqaruv<kbd>H</kbd>'; }
 $('helpBtn').onclick = () => toggleHelp();
-const COMMON = `<br><br><kbd>1</kbd>…<kbd>9</kbd> / <kbd>Tab</kbd> — texnika · <kbd>K</kbd> — tros (tortish) · <kbd>N</kbd> — signal · <kbd>V</kbd> — kabina kamerasi · <kbd>C</kbd> — kamerani tiklash<br><kbd>G</kbd> — garaj · <kbd>T</kbd> — evakuator · <kbd>H</kbd> — yordam · <kbd>M</kbd> — ovoz · <kbd>B</kbd> — xarita`;
+const COMMON = `<br><br><kbd>1</kbd>…<kbd>9</kbd> / <kbd>Tab</kbd> — texnika · <kbd>K</kbd> — tros (tortish) · <kbd>N</kbd> — signal · <kbd>V</kbd> — kabina kamerasi · <kbd>C</kbd> — kamerani tiklash<br><kbd>G</kbd> — garaj · <kbd>T</kbd> — evakuator · <kbd>H</kbd> — yordam · <kbd>M</kbd> — ovoz · <kbd>B</kbd> — xarita · <kbd>L</kbd> — ishlar ro'yxati`;
 /* Boshqaruv paneli: 'v' — tik rokker (▲/▼), 'h' — gorizontal rokker, 'b' — dumaloq tugma */
 const PAD = {
-  Kamaz: [['v', 'Kuzov', 'KeyX', 'KeyZ', 'X', 'Z'], ['b', '🛑', 'Tormoz', 'Space', 'Space', 'red'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
-  Ekskavator: [['h', 'Burish', 'ArrowLeft', 'ArrowRight', '←', '→'], ['v', 'Strela', 'ArrowUp', 'ArrowDown', '↑', '↓'], ['v', 'Dasta', 'KeyR', 'KeyF', 'R', 'F'], ['h', "Cho'mich", 'KeyQ', 'KeyE', 'Q', 'E', 'Olish', "To'kish"], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
-  Kran: [['h', 'Burish', 'ArrowLeft', 'ArrowRight', '←', '→'], ['v', 'Strela', 'ArrowUp', 'ArrowDown', '↑', '↓'], ['v', 'Tros', 'KeyR', 'KeyF', 'R', 'F'], ['v', 'Uzunlik', 'KeyE', 'KeyQ', 'E', 'Q'], ['b', '🪝', 'Ilgak', '!hook', 'Space', 'gold'], ['b', '⛓', 'Tortish', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
-  Buldozer: [['v', 'Otval', 'ArrowUp', 'ArrowDown', '↑', '↓'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K', 'gold'], ['b', '🎥', 'Kamera', '!cam', 'V']],
-  Lesovoz: [['b', '🛑', 'Tormoz', 'Space', 'Space', 'red'], ['b', '🪵', 'Tushirish', '!unload', 'U', 'gold'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
-  'Frontal yuklagich': [['v', 'Strela', 'ArrowUp', 'ArrowDown', '↑', '↓'], ['h', "Cho'mich", 'KeyQ', 'KeyE', 'Q', 'E', 'Olish', "To'kish"], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
-  Samosval: [['v', 'Kuzov', 'KeyX', 'KeyZ', 'X', 'Z'], ['b', '🛑', 'Tormoz', 'Space', 'Space', 'red'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
-  Traktor: [['b', '🛑', 'Tormoz', 'Space', 'Space', 'red'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K', 'gold'], ['b', '🎥', 'Kamera', '!cam', 'V']],
-  Avtopogruzchik: [['v', 'Vilka', 'ArrowUp', 'ArrowDown', '↑', '↓'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
+  Katok: [['b', '📳', 'Titratish', '!vib', 'X', 'gold'], ['b', '🛑', 'Tormoz', 'Space', 'Space', 'red'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
+  Kamaz: [['v', 'Kuzov', 'KeyX', 'KeyZ', 'X', 'Z'], ['b', '🔒', 'Blok', '!lock', 'O'], ['b', '🛑', 'Tormoz', 'Space', 'Space', 'red'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
+  Ekskavator: [['b', '📐', 'Avto', '!grade', 'J'], ['h', 'Burish', 'ArrowLeft', 'ArrowRight', '←', '→'], ['v', 'Strela', 'ArrowUp', 'ArrowDown', '↑', '↓'], ['v', 'Dasta', 'KeyR', 'KeyF', 'R', 'F'], ['h', "Cho'mich", 'KeyQ', 'KeyE', 'Q', 'E', 'Olish', "To'kish"], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
+  Kran: [['h', 'Burish', 'ArrowLeft', 'ArrowRight', '←', '→'], ['v', 'Strela', 'ArrowUp', 'ArrowDown', '↑', '↓'], ['v', 'Tros', 'KeyR', 'KeyF', 'R', 'F'], ['v', 'Uzunlik', 'KeyE', 'KeyQ', 'E', 'Q'], ['b', '🪝', 'Ilgak', '!hook', 'Space', 'gold'], ['b', '🛡', 'Himoya', '!ohm', 'X'], ['b', '⛓', 'Tortish', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
+  Buldozer: [['v', 'Riper', 'KeyX', 'KeyZ', 'X', 'Z'], ['h', 'Burish', 'KeyQ', 'KeyE', 'Q', 'E'], ['h', 'Qiyalik', 'KeyR', 'KeyF', 'R', 'F'], ['v', 'Otval', 'ArrowUp', 'ArrowDown', '↑', '↓'], ['b', '📐', 'Avto', '!grade', 'J', 'gold'], ['b', '📍', 'Qoziq', '!peg', 'P'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K', 'gold'], ['b', '🎥', 'Kamera', '!cam', 'V']],
+  Lesovoz: [['b', '🛑', 'Tormoz', 'Space', 'Space', 'red'], ['b', '🪵', 'Tushirish', '!unload', 'U', 'gold'], ['b', '🔗', "Bog'lash", '!strap', 'X'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
+  'Frontal yuklagich': [['v', 'Strela', 'ArrowUp', 'ArrowDown', '↑', '↓'], ['h', "Cho'mich", 'KeyQ', 'KeyE', 'Q', 'E', 'Olish', "To'kish"], ['b', '〰️', 'Silkitish', 'KeyX', 'X'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
+  'Karyer samosvali': [['v', 'Kuzov', 'KeyX', 'KeyZ', 'X', 'Z'], ['b', '🔒', 'Blok', '!lock', 'O'], ['b', '🛑', 'Tormoz', 'Space', 'Space', 'red'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
+  Samosval: [['v', 'Kuzov', 'KeyX', 'KeyZ', 'X', 'Z'], ['b', '🔒', 'Blok', '!lock', 'O'], ['b', '🛑', 'Tormoz', 'Space', 'Space', 'red'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
+  Traktor: [['v', 'Osma', 'KeyX', 'KeyZ', 'X', 'Z'], ['b', '🔗', 'Ulash', '!imp', 'E', 'gold'], ['b', '📦', 'Tushirish', '!unload', 'U'], ['b', '🛑', 'Tormoz', 'Space', 'Space', 'red'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
+  Avtopogruzchik: [['v', 'Vilka', 'ArrowUp', 'ArrowDown', '↑', '↓'], ['h', 'Machta', 'KeyQ', 'KeyE', 'Q', 'E', 'Orqaga', 'Oldinga'], ['b', '📯', 'Signal', '!horn', 'N'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']],
   "Yog'och krani": [['h', 'Burish', 'ArrowLeft', 'ArrowRight', '←', '→'], ['v', 'Strela', 'ArrowUp', 'ArrowDown', '↑', '↓'], ['v', 'Dasta', 'KeyR', 'KeyF', 'R', 'F'], ['h', 'Rotator', 'KeyQ', 'KeyE', 'Q', 'E'], ['b', '✊', 'Changak', '!grip', 'Space', 'gold'], ['b', '⛓', 'Tros', '!tow', 'K'], ['b', '🎥', 'Kamera', '!cam', 'V']]
 };
-const ACT = { '!horn': () => horn(), '!hook': () => hookToggle(), '!cam': () => toggleCam(), '!tow': () => towToggle(), '!unload': () => timber.unload(), '!grip': () => timber.grip() };
+const ACT = { '!grade': () => gradeToggle(), '!peg': () => pegPlant(), '!vib': () => vibToggle(), '!lock': () => lockToggle(), '!horn': () => horn(), '!hook': () => hookToggle(), '!cam': () => toggleCam(), '!tow': () => towToggle(), '!unload': () => active === tractor ? farm.unload() : timber.unload(), '!strap': () => timber.strap(), '!ohm': () => ohmToggle(), '!imp': () => farm.toggle(), '!grip': () => timber.grip() };
 function holdBtn(b, code) {
   const down = e => { e.preventDefault(); b.classList.add('act'); navigator.vibrate?.(8); if (ACT[code]) ACT[code](); else keys[code] = true; };
-  const up = e => { if (!b.classList.contains('act')) return; e.preventDefault(); b.classList.remove('act'); if (!ACT[code]) keys[code] = false; if (code === 'Space' && (active === kamaz || active === fura || active === adt)) airBrake(); };
+  const up = e => { if (!b.classList.contains('act')) return; e.preventDefault(); b.classList.remove('act'); if (!ACT[code]) keys[code] = false; if (code === 'Space' && (active === kamaz || active === fura || isHauler(active))) airBrake(); };
   b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
   b.addEventListener('contextmenu', e => e.preventDefault());
 }
@@ -724,30 +808,27 @@ document.querySelectorAll('.vbtn[data-v]').forEach(b => b.onclick = () => setAct
 const mini = $('mini'), mctx = mini.getContext('2d'), miniBg = document.createElement('canvas'); miniBg.width = 480; miniBg.height = 240;
 {
   const c = miniBg.getContext('2d'), S = 0.8, X = x => (x + 300) * S, Z = z => (z + 150) * S;
-  c.fillStyle = '#4a6b35'; c.fillRect(0, 0, 480, 240);
-  c.fillStyle = 'rgba(80,120,180,.35)'; c.fillRect(X(-150), 0, 180 * S, 240);
-  c.fillStyle = '#3a3a26'; c.fillRect(X(88), 0, 80 * S, 240);
-  c.fillStyle = '#9c8b6c'; c.fillRect(X(-300), Z(-75), 132 * S, 150 * S);
-  c.fillStyle = '#9a9a96'; c.beginPath(); c.arc(X(DEPOT.x), Z(DEPOT.z), 30 * S, 0, 7); c.fill();
-  c.strokeStyle = '#c9b38a'; c.lineWidth = 7; c.beginPath();
-  for (let x = -200; x <= 240; x += 4) { const px = X(x), pz = Z(roadZ(x)); x === -200 ? c.moveTo(px, pz) : c.lineTo(px, pz); } c.stroke();
-  c.fillStyle = '#e0c080'; c.beginPath(); c.arc(X(PILE.x), Z(PILE.z), PILE.r * S, 0, 7); c.fill();
-  c.strokeStyle = '#ffcc00'; c.lineWidth = 3; c.beginPath(); c.arc(X(DEPOT.x), Z(DEPOT.z), DEPOT.r * S, 0, 7); c.stroke();
-  c.font = 'bold 16px system-ui'; c.fillStyle = '#fff'; c.fillText('KARYER', X(-285), Z(-62)); c.fillText('OMBOR', X(220), Z(DEPOT.z - 26));
-  c.fillStyle = '#cfe6ff'; c.fillText("YOMG'IR", X(-80), 20); c.fillStyle = '#e8e0a0'; c.fillText('BOTQOQ', X(100), 230);
-  c.strokeStyle = '#8a7a5a'; c.lineWidth = 5; c.beginPath(); c.moveTo(X(LOG.x), Z(roadZ(LOG.x))); c.lineTo(X(LOG.x), Z(LOG.z)); c.stroke();
-  c.fillStyle = '#2f5a2a'; c.beginPath(); c.arc(X(LOG.x), Z(LOG.z), LOG.r * S, 0, 7); c.fill(); c.strokeStyle = '#9ccc65'; c.lineWidth = 2; c.stroke();
-  c.fillStyle = '#8a6a48'; c.beginPath(); c.arc(X(SAW.x), Z(SAW.z), SAW.r * S, 0, 7); c.fill(); c.strokeStyle = '#ffb74d'; c.stroke();
-  c.fillStyle = '#a8714a'; c.fillRect(X(SITE.x - SITE.w / 2), Z(SITE.z - SITE.w / 2), SITE.w * S, SITE.w * S); c.strokeStyle = '#ff9800'; c.lineWidth = 2; c.strokeRect(X(SITE.x - SITE.w / 2), Z(SITE.z - SITE.w / 2), SITE.w * S, SITE.w * S);
-  c.font = 'bold 13px system-ui'; c.fillStyle = '#ffe0b2'; c.fillText('QURILISH', X(SITE.x) - 30, Z(SITE.z) + 5);
-  c.fillStyle = '#c62828'; c.fillRect(X(CRUSH.x - 5), Z(CRUSH.z - 1.6), 15 * S, 3.2 * S + 1); c.font = 'bold 10px system-ui'; c.fillStyle = '#ffcdd2'; c.fillText('DROBILKA', X(CRUSH.x) - 22, Z(CRUSH.z) - 5);
-  c.fillStyle = '#5d7d33'; c.fillRect(X(DALA.x - DALA.w / 2), Z(DALA.z - DALA.d / 2), DALA.w * S, DALA.d * S); c.strokeStyle = '#c5e1a5'; c.strokeRect(X(DALA.x - DALA.w / 2), Z(DALA.z - DALA.d / 2), DALA.w * S, DALA.d * S);
-  c.fillStyle = '#f1f8e9'; c.fillText('DALA', X(DALA.x) - 16, Z(DALA.z) + 5);
-  c.font = 'bold 13px system-ui'; c.fillStyle = '#d8f5c0'; c.fillText("O'RMON", X(LOG.x) - 24, Z(LOG.z) - 16); c.fillStyle = '#ffe0b2'; c.fillText('LESOPILKA', X(SAW.x) - 34, Z(SAW.z) + 28);
+  // xarita haqiqiy yerdan chiziladi: o't, tuproq, asfalt, suv, qiyalik soyasi
+  const im = c.createImageData(480, 240), d = im.data;
+  for (let j = 0, o = 0; j < 240; j++) for (let i = 0; i < 480; i++, o += 4) {
+    const x = i / S - 300, z = j / S - 150, k = land.idx(x, z), s = (Math.round(z + HZ) * (HX * 2 + 1) + Math.round(x + HX)) * 8, a = land.sp, sh = clamp(1 + (land.height(x - 2, z - 2) - land.height(x + 2, z + 2)) * 0.16, 0.55, 1.4);
+    let r = 92, g = 116, b = 56; const mix = (w, R, G0, B) => { r += (R - r) * w; g += (G0 - g) * w; b += (B - b) * w; };
+    mix(a[s] / 255, 168, 138, 98); mix(a[s + 1] / 255, 84, 74, 52); mix(a[s + 2] / 255 * 0.8, 128, 120, 108); mix(a[s + 3] / 255, 160, 150, 132); mix(a[s + 4] / 255, 176, 176, 172);
+    if (x > 84 && x < 172 && land.H[k] < -2.34) mix(0.8, 52, 84, 92); if (land.K[k]) { r = 74; g = 76; b = 80; }
+    d[o] = r * sh; d[o + 1] = g * sh; d[o + 2] = b * sh; d[o + 3] = 255;
+  }
+  c.putImageData(im, 0, 0);
+  c.fillStyle = '#7a4a3a'; for (const b of buildingCols) if (b.r > 0.9) { c.beginPath(); c.arc(X(b.x), Z(b.z), Math.max(1.2, b.r * S), 0, 7); c.fill(); }
+  c.strokeStyle = '#ffcc00'; c.lineWidth = 2.5; c.beginPath(); c.arc(X(DEPOT.x), Z(DEPOT.z), DEPOT.r * S, 0, 7); c.stroke();
+  c.strokeStyle = '#ff9800'; c.lineWidth = 2; c.strokeRect(X(SITE.x - SITE.w / 2), Z(SITE.z - SITE.w / 2), SITE.w * S, SITE.w * S); c.strokeStyle = '#c5e1a5'; c.strokeRect(X(DALA.x - DALA.w / 2), Z(DALA.z - DALA.d / 2), DALA.w * S, DALA.d * S);
+  c.textAlign = 'center'; const tx = (t, x, z, col = '#fff', f = 14) => { c.font = `bold ${f}px system-ui`; c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.65)'; c.strokeText(t, X(x), Z(z)); c.fillStyle = col; c.fillText(t, X(x), Z(z)); };
+  tx('KARYER', -240, -84, '#ffe0b2'); tx('OMBOR', DEPOT.x - 4, DEPOT.z + 38, '#fff59d'); tx('QURILISH', SITE.x, SITE.z + 4, '#ffe0b2', 13); tx('DALA', DALA.x, DALA.z + 4, '#f1f8e9', 13); c.strokeStyle = '#ffe082'; c.strokeRect(X(FARM.x - FARM.w / 2), Z(FARM.z - FARM.d / 2), FARM.w * S, FARM.d * S); tx('FERMA', FARM.x, FARM.z + 4, '#ffe082', 13); tx("DO'KON", MARKET.x, MARKET.z + 3, '#90caf9', 10); tx('SHAHARCHA', -10, 128, '#bbdefb', 15); tx("O'RMON", LOG.x, LOG.z + 32, '#d8f5c0', 13); tx('LESOPILKA', SAW.x, SAW.z - 22, '#ffe0b2', 12);
 }
 function drawMini() {
   const S = 0.8, X = x => (x + 300) * S, Z = z => (z + 150) * S;
   mctx.drawImage(miniBg, 0, 0); mctx.fillStyle = '#bbb';
+  for (const j of JOBS) { const ok = state.roads[j.id], on = state.task === j.id; mctx.strokeStyle = ok ? '#d9cba8' : on ? (Math.floor(time * 3) % 2 ? '#fff' : '#ff5252') : '#ff5252'; mctx.lineWidth = ok ? 4 : 4.5;
+    if (j.lot) { if (!ok) mctx.strokeRect(X(j.x - j.W / 2), Z(j.z - j.D / 2), j.W * S, j.D * S); } else { mctx.setLineDash(ok ? [] : [6, 4]); mctx.beginPath(); j.P.forEach(([x, z], i) => i ? mctx.lineTo(X(x), Z(z)) : mctx.moveTo(X(x), Z(z))); if (!(ok && j.slide)) mctx.stroke(); mctx.setLineDash([]); } }
   if (site.job) { const j = site.job; mctx.strokeStyle = '#fff'; mctx.lineWidth = 2;
     if (j.path) { mctx.lineWidth = 3; mctx.beginPath(); j.path.forEach(([x, z], i) => i ? mctx.lineTo(X(x), Z(z)) : mctx.moveTo(X(x), Z(z))); mctx.stroke(); }
     else mctx.strokeRect(X(j.x - j.w / 2), Z(j.z - j.d / 2), j.w * S, j.d * S); }
@@ -771,45 +852,60 @@ function updateHUD() {
     if (nt !== G.wasNight) { if (G.wasNight !== undefined) toast(nt ? "🌙 Tun tushdi — faralar yoqildi, ehtiyot bo'ling" : '🌅 Tong otdi!', '#cfe3ff'); G.wasNight = nt; } }
   const v = active; $('vname').textContent = `${v.icon} ${v.name}`;
   let html = `Tezlik: <b>${Math.abs((v.spd !== undefined && v.beltMats ? v.spd : v.vf) * 3.6).toFixed(0)}</b> km/soat<br>`, status = '';
-  if (v === adt) {
-    const load = adt.loadT(), cap = adt.cap();
-    html += `Yoqilg'i: ${adt.fuel.toFixed(0)} L<div class="bar"><i style="width:${adt.fuel}%;background:#4fc3f7"></i></div>`;
-    html += `Yuk: <b>${load.toFixed(1)}</b> / ${cap} t qum<div class="bar"><i style="width:${Math.min(100, load / cap * 100)}%;background:#ffb74d"></i></div>`;
-    if (adt.bedA > 0.05) html += `Kuzov: ${(adt.bedA * 100).toFixed(0)}%<br>`;
-    if (adt.fuel <= 0) status = "Yoqilg'i tugadi! T — evakuator";
+  if (isHauler(v)) {
+    const load = v.loadT(), cap = v.cap();
+    html += `Yoqilg'i: ${v.fuel.toFixed(0)} L<div class="bar"><i style="width:${v.fuel}%;background:#4fc3f7"></i></div>`;
+    html += `Yuk: <b>${load.toFixed(1)}</b> / ${cap} t ${MAT_NAME[v.mat ?? 1]}<div class="bar"><i style="width:${Math.min(100, load / cap * 100)}%;background:#ffb74d"></i></div>`;
+    if (v.bedA > 0.05) html += `Kuzov: ${(v.bedA * 100).toFixed(0)}%<br>`;
+    if (v.lock) html += '🔒 Blokirovka yoqilgan<br>'; if (v.wslip > 0.2) status = "G'ildiraklar sirpanyapti" + (v.lock ? '' : ' — O: blokirovka');
+    if (v.fuel <= 0) status = "Yoqilg'i tugadi! T — evakuator";
   } else if (v === kamaz) {
     const load = kamaz.loadT(), cap = kamaz.cap();
     html += `Yoqilg'i: ${kamaz.fuel.toFixed(0)} L<div class="bar"><i style="width:${kamaz.fuel}%;background:#4fc3f7"></i></div>`;
-    html += `Yuk: <b>${load.toFixed(1)}</b> / ${cap} t (qum ${kamaz.sand.toFixed(1)} t, tosh ${kamaz.stones().length})<div class="bar"><i style="width:${Math.min(100, load / cap * 100)}%;background:${load > cap ? '#ef5350' : '#ffb74d'}"></i></div>`;
+    html += `Yuk: <b>${load.toFixed(1)}</b> / ${cap} t (${MAT_NAME[kamaz.mat ?? 1]} ${kamaz.sand.toFixed(1)} t, tosh ${kamaz.stones().length})<div class="bar"><i style="width:${Math.min(100, load / cap * 100)}%;background:${load > cap ? '#ef5350' : '#ffb74d'}"></i></div>`;
     if (kamaz.bedA > 0.05) html += `Kuzov: ${(kamaz.bedA / 0.9 * 100).toFixed(0)}%<br>`;
     if (kamaz.fuel <= 0) status = "Yoqilg'i tugadi! T — evakuator"; else if (kamaz.fuel < 15) status = "Yoqilg'i kam! Karyer yoki omborda to'xtang";
+    if (v.lock) html += '🔒 Blokirovka yoqilgan<br>'; if (v.wslip > 0.2) status = "G'ildiraklar sirpanyapti" + (v.lock ? '' : ' — O: blokirovka');
     if (load > cap) status = 'Ortiqcha yuk! Botqoqda botib qolish xavfi';
   } else if (v === exc) {
-    html += `Cho'mich: <b>${(exc.load * SAND_DENS).toFixed(1)}</b> / ${SAND_DENS} t<div class="bar"><i style="width:${exc.load * 100}%;background:#ffd000"></i></div>`;
+    html += `Cho'mich: <b>${(exc.load * densOf(exc.mat)).toFixed(1)}</b> / ${densOf(exc.mat)} t<div class="bar"><i style="width:${exc.load * 100}%;background:#ffd000"></i></div>`;
+    if (exc.stoneIn) html += `Cho'michda tosh: <b>${exc.stoneIn.mass.toFixed(1)} t</b><br>`; if (exc.pressing) html += '🔧 Strelaga tayanib turibdi<br>';
     html += `Kamazda: ${kamaz.sand.toFixed(1)} t qum · Uyum: ${(quarryF.volume() / QUARRY_VOL0 * 100).toFixed(0)}%`;
+  } else if (v === roller) {
+    const pc = Math.round(80 + 20 * roller.dens), ok = roller.dens >= 150 / 255;
+    html += `Titratish: <b>${roller.vib ? '📳 yoqilgan' : "o'chiq"}</b><br>Baraban ostida zichlik: <b>${pc}%</b> ${ok ? "<b style='color:#7ee081'>yetarli</b>" : '(92% kerak)'}<div class="bar"><i style="width:${Math.min(100, roller.dens * 170)}%;background:${ok ? '#34c759' : '#ffb74d'}"></i></div>`;
+    if (roller.wet > 0.75) status = 'Yer juda ho\'l — zichlanmaydi';
   } else if (v === dozer) {
-    html += `Otval: <b>${dozer.bladeH < 0 ? 'qumni kesmoqda' : dozer.bladeH > 0.7 ? "ko'tarilgan" : 'ish holatida'}</b> (${(dozer.bladeH * 100).toFixed(0)} sm)<div class="bar"><i style="width:${(dozer.bladeH + 0.22) / 1.27 * 100}%;background:#f5b800"></i></div>`;
+    html += `Otval: <b>${dozer.bladeH < 0 ? (land.snowAt(v.x + Math.sin(v.yaw) * 3, v.z + Math.cos(v.yaw) * 3) > 0.05 ? 'qorni surmoqda' : 'tuproqni kesmoqda') : dozer.bladeH > 0.7 ? "ko'tarilgan" : 'ish holatida'}</b> (${(dozer.bladeH * 100).toFixed(0)} sm)<div class="bar"><i style="width:${(dozer.bladeH + 0.32) / 1.37 * 100}%;background:#f5b800"></i></div>`;
+    if (dozer.ang || dozer.tilt) html += `Burilish: <b>${Math.abs(dozer.ang * 57.3).toFixed(0)}°</b>${dozer.ang > 0 ? ' chapga' : dozer.ang < 0 ? " o'ngga" : ''} · Qiyalik: <b>${(-dozer.tilt * 57.3).toFixed(0)}°</b><br>`;
+    if (dozer.rip > 0.05) html += `Riper: <b>${dozer.rip > 0.55 ? `yerda, ${((dozer.rip - 0.52) * 100).toFixed(0)} sm` : 'tushyapti'}</b><br>`;
+    if (dozer.slip > 0.3) status = "Gusenitsa sirpanyapti — otvalni biroz ko'taring";
+    html += dozer.auto ? `📐 Avto-tekislash: <b>${dozer.gradeText()}</b><br>` : dozer.pegs.length ? `📍 Qoziq: ${dozer.pegs.length}/2 · J — avto<br>` : '';
     { const pc = Math.min(100, dozer.load / 6 * 100); html += `Otval oldida: <b>${dozer.load.toFixed(1)} m³</b>${pc >= 100 ? " — <b style='color:#ef5350'>to'la!</b>" : ''}<div class="bar"><i style="width:${pc}%;background:${pc >= 100 ? '#ef5350' : '#ffb74d'}"></i></div>`; }
   } else if (v === fura) {
     html += `Xodalar: <b>${fura.nLogs}</b> / ${fura.cap()} (${(fura.nLogs * LOG_T).toFixed(1)} t)<div class="bar"><i style="width:${fura.nLogs / fura.cap() * 100}%;background:#8d6e63"></i></div>`;
-    if (ftrip) html += `🚚 Reys: <b>${mmss(time - ftrip.t0)}</b><br>`;
+    if (fura.strap) html += "🔗 Yuk bog'langan<br>"; if (ftrip) html += `🚚 Reys: <b>${mmss(time - ftrip.t0)}</b><br>`;
     html += timber.unloading ? '🪵 Tushirilmoqda...' : fura.nLogs ? "Lesopilkaga eltib, jigarrang doirada <b>U</b>" : "O'rmon xo'jaligida yog'och kranini kuting";
   } else if (v === loader) {
     html += `Changak: <b>${loader.closed ? '✊ yopiq' : '🖐 ochiq'}</b> · ushlangan: <b>${loader.held}</b> ta xoda<br>Lesovozda: ${fura.nLogs}/${fura.cap()} · Uyumda: ${timber.logs.filter(o => o.state === 'ground' && !o.sold).length}`;
   } else if (v === wl) {
-    html += `Cho'mich: <b>${(wl.load * SAND_DENS).toFixed(1)}</b> / ${(wl.cap * SAND_DENS).toFixed(1)} t<div class="bar"><i style="width:${wl.load / wl.cap * 100}%;background:#ffd000"></i></div>Strela: ${wl.lift > 0.5 ? "yuqorida" : wl.lift < -0.3 ? 'pastda' : "o'rtada"} · Kamazda: ${kamaz.sand.toFixed(1)} t`;
+    html += `Cho'mich: <b>${(wl.load * densOf(wl.mat)).toFixed(1)}</b> / ${(wl.cap * densOf(wl.mat)).toFixed(1)} t<div class="bar"><i style="width:${wl.load / wl.cap * 100}%;background:#ffd000"></i></div>Strela: ${wl.lift > 0.5 ? "yuqorida" : wl.lift < -0.3 ? 'pastda' : "o'rtada"} · Kamazda: ${kamaz.sand.toFixed(1)} t`;
   } else if (v === tractor) {
-    html += `Loyda yaxshi yuradi · tortish kuchi: <b>${tractor.pull}</b><br><small>Botib qolgan texnika yoniga borib <b>K</b> — tros</small>`;
+{ const q = tractor.imp; html += `Asbob: <b>${q ? q.name : "yo'q"}</b>${q && !q.trl ? ` · osma: <b>${tractor.lift < 0.12 ? 'ishda' : tractor.lift > 0.8 ? "ko'tarilgan" : "o'rtada"}</b>` : ''}${q && q.trl ? ` · poddon: <b>${farm.onTrl.filter(Boolean).length}</b>/8 (${(tractor.extraT - 1.6).toFixed(1)} t)` : ''}<br>`; if (!q) html += `<small>Orqangiz bilan asbobga yaqinlashib <b>E</b> bosing</small>`; }
   } else if (v === fork) {
-    html += `Vilka: <b>${fork.forkH.toFixed(1)} m</b><div class="bar"><i style="width:${fork.forkH / 3.6 * 100}%;background:#ffb74d"></i></div>Yuk: <b>${fork.held ? '🪨 tosh blok' : "bo'sh"}</b> · Kamazda tosh: ${kamaz.stones().length}`;
+    html += `Vilka: <b>${fork.forkH.toFixed(1)} m</b><div class="bar"><i style="width:${fork.forkH / 3.6 * 100}%;background:#ffb74d"></i></div>Yuk: <b>${fork.held ? fork.held.pal ? `${fork.held.pal.ic} ${fork.held.pal.n}` : '🪨 tosh blok' : "bo'sh"}</b> · machta: <b>${fork.mt > 0.03 ? 'orqaga' : fork.mt < -0.02 ? 'oldinga' : 'tik'}</b><br>Tirkamada: ${farm.onTrl.filter(Boolean).length}/8 · Kamazda: ${kamaz.stones().length}`;
   } else {
-    html += `Ilgak: <b>${crane.held ? '🪨 tosh' : "bo'sh"}</b><br>Tros: ${crane.cable.toFixed(1)} m · strela: ${(9 + crane.ext).toFixed(1)} m<br>Tayanchlar: ${crane.out > 0.95 ? '✅ tushirilgan' : crane.out > 0.02 ? '⏳ ...' : "yig'ilgan"}`;
+    const R = crane.radius(), cap = crane.capAt(R), qt = crane.held ? crane.held.t ?? STONE_T : 0, pc = Math.min(100, qt / cap * 100); if (crane.tipped) status = "Kran ag'darilgan! T — evakuator"; else if (crane.byp) status = "Yuk himoyasi o'chiq!";
+    html += `Ilgak: <b>${crane.held ? crane.held.pal ? crane.held.pal.n : crane.held.pipe ? 'quvur' : '🪨 tosh' : "bo'sh"}</b> · radius <b>${R.toFixed(1)} m</b><br>Yuk: <b>${qt.toFixed(1)}</b> / ${cap.toFixed(1)} t<div class="bar"><i style="width:${pc}%;background:${pc > 98 ? '#ef5350' : pc > 80 ? '#ffb74d' : '#34c759'}"></i></div>Tros: ${crane.cable.toFixed(1)} m · strela: ${(9 + crane.ext).toFixed(1)} m<br>Tayanchlar: ${crane.out > 0.95 ? '✅ tushirilgan' : crane.out > 0.02 ? '⏳ ...' : "yig'ilgan"}`;
   }
   if (tow) html += `<br>⛓ Tros: ${tow.a.icon} → ${tow.b.icon} ${tow.b.name}`;
   if (v.sink > 0.85) status = 'Botib qoldi! Boshqa texnika bilan K — tros, yoki T — evakuator';
   else if (v.sink > 0.4) status = 'Botib ketyapti! Tezlikni oshiring!';
   if (!status && surface(v.x, v.z).rain > 0.3) status = "🌧️ Yo'l sirpanchiq — ehtiyot bo'ling";
+  const rh = roads.hud(v, Math.atan2(cam.t.x - camera.position.x, cam.t.z - camera.position.z)); if (rh) html += `<div style="margin-top:5px">${rh}</div>`;
   const sh = site.hud(v); if (sh) html += `<div style="margin-top:5px">${sh}</div>`;
+  const fh = farm.hud(v); if (fh) html += `<div style="margin-top:5px">${fh}</div>`;
+  const wh = SnowJob.hud(v, cam.yaw); const ph = PipeJob.hud(v, cam.yaw); if (ph) html += `<div style="margin-top:5px">${ph}</div>`; if (wh) html += `<div style="margin-top:5px">${wh}</div>`;
   const ch = crusher.hud(v); if (ch) html += `<div style="margin-top:5px">${ch}</div>`;
   $('vinfo').innerHTML = html; $('status').textContent = status;
   $('mini').style.top = document.body.classList.contains('touch') ? ($('stats').getBoundingClientRect().bottom + 6) + 'px' : '';
@@ -839,6 +935,10 @@ const ACH = [
   { id: 'site10', ic: '🛣️', n: "Yo'l ustasi", d: '10 ta qurilish buyurtmasi', ok: () => (state.siteDone || 0) >= 10, r: 80000 },
   { id: 'crush5', ic: '⚙️', n: "Shag'al ustasi", d: '5 ta xarsangni maydalagichda maydalang', ok: () => (state.crushed || 0) >= 5, r: 25000 },
   { id: 'tree10', ic: '🌲', n: "Yo'l ochuvchi", d: 'Buldozer bilan 10 ta daraxt yiqiting', ok: () => (state.trees || 0) >= 10, r: 20000 },
+  { id: 'road1', ic: '🛣️', n: "Yo'l ochildi", d: "Birinchi yopiq yo'lni oching", ok: () => (state.roadDone || 0) >= 1, r: 20000 },
+  { id: 'road7', ic: '🏘️', n: 'Shahar quruvchisi', d: "Barcha yo'l va uchastkalarni tayyorlang", ok: () => JOBS.every(j => state.roads[j.id]), r: 150000 },
+  { id: 'farm1', ic: '🌾', n: 'Dehqon', d: "Birinchi hosilni yig'ing", ok: () => (state.farm?.n || 0) >= 1, r: 40000 },
+  { id: 'pal10', ic: '📦', n: 'Omborchi', d: "Do'konga 10 ta poddon eltib bering", ok: () => (state.pals || 0) >= 10, r: 40000 },
   { id: 'mln', ic: '💰', n: 'Millioner', d: "1 000 000 so'm to'plang", ok: () => state.money >= 1e6, r: 0 }
 ];
 function achLogic() {
@@ -866,12 +966,21 @@ $('garBtn').onclick = openGarage; $('garClose').onclick = () => $('garage').clas
 function dayBtnTxt() { $('dayBtn').textContent = state.dayCycle === false ? "🌗 Kun va tun almashinuvi: o'chirilgan (doim kunduz)" : '🌗 Kun va tun almashinuvi: yoqilgan'; }
 $('dayBtn').onclick = () => { state.dayCycle = state.dayCycle === false; if (state.dayCycle) state.hour = 9; dayBtnTxt(); save(); }; dayBtnTxt();
 document.querySelectorAll('#qsel button').forEach(b => b.onclick = () => { if (b.dataset.q !== QUALITY) { save(); setQuality(b.dataset.q); } });
-$('resetGame').onclick = () => { if (confirm("Barcha natijalar o'chiriladi. Davom etasizmi?")) { localStorage.removeItem(SAVE_KEY); location.reload(); } };
+$('resetGame').onclick = () => { if (confirm("Barcha natijalar o'chiriladi. Davom etasizmi?")) { G.noSave = true; localStorage.removeItem(SAVE_KEY); idbSet(LAND_KEY, null).then(() => location.reload()); } };
 function toggleMap(on) {
   const m = $('mini'), v = on ?? m.classList.contains('off'); m.classList.toggle('off', !v); $('mapBtn').classList.toggle('on', v);
   try { localStorage.setItem('yuk3d_map', v ? '1' : '0'); } catch (e) {}
 }
 $('mapBtn').onclick = () => toggleMap();
+function openJobs() {
+  const w = $('joblist'); w.innerHTML = roads.listHtml();
+  w.querySelectorAll('button[data-job]').forEach(b => b.onclick = () => { roads.select(b.dataset.job); $('jobs').classList.add('hide'); });
+  { const [t, p, k] = farm.text(); w.insertAdjacentHTML('beforeend', `<div class="up job"><div class="ic">🚜</div><div class="t"><b>Ferma: ${t.slice(t.indexOf(' ') + 1)}</b><span>Tayyor: ${p}%${k ? ` · traktorga ${k} ulang` : ''} · poddonlarni do'konga eltish: ${state.pals || 0} ta</span></div></div>`); }
+  w.insertAdjacentHTML('beforeend', `<div class="up job${SnowJob.on ? ' on' : ''}"><div class="ic">❄️</div><div class="t"><b>Qor tozalash: ${SnowJob.z.n}</b><span>${SnowJob.on ? `Tozalandi: ${SnowJob.pct}%` : SnowJob.avail() ? "Yo'lni qordan oching · 45 000 so'm" : "Qishda ochiladi: Sozlamalar → Fasl → Qish"}</span></div><button id="snowGo" ${SnowJob.avail() && !SnowJob.on ? '' : 'disabled'}>Boshlash</button></div>`); $('snowGo').onclick = () => { SnowJob.start(JOBCB); $('jobs').classList.add('hide'); };
+  w.insertAdjacentHTML('beforeend', `<div class="up job${PipeJob.on ? ' on' : ''}"><div class="ic">🌉</div><div class="t"><b>Soy ustidan quvurli o'tish joyi</b><span>${PipeJob.on ? `Quvur ${PipeJob.n || 0}/3 · tuproq ${PipeJob.fill}% · oqim ${PipeJob.q.toFixed(1)} m³/s` : "Quvur yotqizing, ko'ming, suv ichidan oqsin · 80 000 so'm"}</span></div><button id="pipeGo">${PipeJob.on ? 'Bekor qilish' : 'Boshlash'}</button></div>`); $('pipeGo').onclick = () => { PipeJob.on ? PipeJob.stop() : PipeJob.start(); $('jobs').classList.add('hide'); };
+  $('jobs').classList.remove('hide');
+}
+$('jobBtn').onclick = openJobs; $('jobClose').onclick = () => $('jobs').classList.add('hide');
 if (localStorage.getItem('yuk3d_map') === '1') toggleMap(true);
 $('fsBtn').onclick = () => { const d = document.documentElement; if (!document.fullscreenElement) (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d).then?.(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch?.(() => {}); else document.exitFullscreen?.(); };
 
@@ -882,17 +991,24 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = 
 $('installBtn').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('installBtn').classList.add('hide'); };
 
 /* ---------------- Asosiy sikl ---------------- */
-let started = false;
-$('startBtn').disabled = false; $('startBtn').textContent = 'Boshlash ▶';
-$('startBtn').onclick = () => {
-  started = true; $('intro').classList.add('hide'); initAudio();
+const FRESH = !localStorage.getItem(SAVE_KEY);
+Menu.init({ state, vehicles, HELP, fmt, fresh: () => FRESH, started: () => started, setStarted: v => { started = v; if (!v) { save(); saveLand(); } Menu.paused = false; }, start: () => startGame(), setActive: i => setActive(i), save: () => save(), openGarage, openJobs: () => openJobs(), dayTxt: () => dayBtnTxt(), tick: () => uiTick() });
+$('startBtn').disabled = false; $('startBtn').textContent = FRESH ? "O'yinni boshlash" : 'Davom etish';
+const padVis = () => document.body.classList.toggle('nopad', !SET.pad); padVis(); onSet(k => { if (k === 'pad') padVis(); });
+let began = false;
+$('startBtn').onclick = () => startGame();
+function startGame() {
+  if (Menu.paused || started) { Menu.close(); return; }
+  Menu.close(); started = true; initAudio(); for (const k in keys) keys[k] = false; if (began) return; began = true; if (SET.cabStart) cam.mode = 'cab';
   if (isTouch) $('fsBtn').click();
-  toast('Ekskavator bilan Kamazga qum yuklang!', '#ffc94d');
+  setActive(3); toast("Buldozer bilan yopiq yo'llarni oching! Sariq ustun — ish joyi", '#ffc94d');
   if (!isTouch && !localStorage.getItem('yuk3d_helpSeen')) { toggleHelp(true); localStorage.setItem('yuk3d_helpSeen', '1'); setTimeout(() => toggleHelp(false), 14000); }
-  setTimeout(() => toast("Keyin 3 — kran bilan tosh, 1 — Kamazni omborga haydang", '#ffc94d'), 2600);
-};
-setActive(1); updateCamera(0, true);
-window.__yuk = { adt, wl, tractor, fork, kamaz, exc, crane, dozer, fura, loader, timber, keys, state, blocks, setActive, hookToggle, towToggle, getTow: () => tow, quarryF, depotF, site, crusher, waterStats };
+  setTimeout(() => toast("📋 Ishlar — ro'yxat · Karyerda ekskavator bilan qum ortib, omborga eltish ham mumkin", '#ffc94d'), 3000);
+}
+for (const o of [exc.bucket, dozer.blade, wl.bucket]) o.traverse(q => { if (q.material === MAT.yellow || q.material === MAT.yellowDark) q.material = MAT.tool; });
+initWeather(vehicles); const JOBCB = { toast, showCard, pay: n => { state.money += n; chime(); save(); } }; Pipes.init(blocks, state, JOBCB);
+setActive(1); updateCamera(0, true); landTick(0, true);
+window.__post = Post; window.__yuk = { Post, Pipes, PipeJob, SND, Menu, WX, SET, setOpt, SnowJob, JOBCB, farm, roller, land, view, grassRing, roads, JOBS, scene, renderer, camera, G, mine, adt, wl, tractor, fork, kamaz, exc, crane, dozer, fura, loader, timber, keys, state, blocks, setActive, hookToggle, towToggle, getTow: () => tow, quarryF, depotF, site, crusher, waterStats, nature };
 /* Ekran o'lchami: telefon burilganda (iOS kech xabar beradi) — kanvasning haqiqiy o'lchami bo'yicha */
 let fitW = 0, fitH = 0;
 function fitCanvas() {
@@ -903,18 +1019,36 @@ function fitCanvas() {
 addEventListener('resize', fitCanvas); addEventListener('orientationchange', () => { fitCanvas(); setTimeout(fitCanvas, 300); setTimeout(fitCanvas, 900); });
 window.visualViewport?.addEventListener('resize', fitCanvas); document.addEventListener('fullscreenchange', () => setTimeout(fitCanvas, 100));
 
-let achT = 0, fitT = 1, last = performance.now(), hudT = 0, saveT = 0, yardT = 0, flash = 0, rainI = 0, time = 0;
+let wasP = false, windT = 0, cabT = 1, achT = 0, fitT = 1, last = performance.now(), hudT = 0, saveT = 0, yardT = 0, flash = 0, rainI = 0, time = 0;
+/* Moslashuvchi tiniqlik: kadr uzoq vaqt sekin bo'lsa, ichki tiniqlik pog'onama-pog'ona kamayadi */
+let dres = 1, slow = 0, seen = 0;
+function adapt(raw) {
+  if (!SET.adapt || document.hidden || raw > 0.25 || !started) { slow = 0; seen = 0; return; } seen += raw; slow += raw > 1 / 44 ? raw : 0; if (seen < 4) return;
+  if (slow / seen > 0.6 && dres > 0.6) { dres = Math.max(0.6, dres - 0.12); renderer.setPixelRatio(Q.pr * dres); fitCanvas(true); } seen = slow = 0;
+}
+onSet(k => { if (k === 'adapt') { dres = 1; renderer.setPixelRatio(Q.pr); fitCanvas(true); } });
 function frame(now) {
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); adapt((now - last) / 1000);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  fitT += dt; if (fitT > 0.5) { fitT = 0; fitCanvas(); }
-  tick(dt); window.__yukOK = true;
+  fitT += dt; if (fitT > 0.25) { fitT = 0; fitCanvas(); document.body.classList.toggle('cabv', !isTouch && cam.mode === 'cab'); { const vb = document.getElementById('veh').getBoundingClientRect(); document.getElementById('center').style.top = vb.height ? vb.bottom + 8 + 'px' : ''; } }
+  if (Menu.paused !== wasP) { wasP = Menu.paused; SND.pauseAudio(wasP); } if (Menu.paused) { if (Menu.cine) { cam.t.copy(Menu.camera(dt)); view.update(camera.position.x, camera.position.z); grassRing.update(camera.position.x, camera.position.z); sunAt(); } else Menu.camOff(); draw(); } else tick(dt); window.__yukOK = true;
 }
 // Telefon videokartasi xotirasi tugasa (kontekst yo'qoladi) — tiklanganda qayta yuklash
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); toast("⚠ Grafika qayta ishga tushirilmoqda... Garajda sifatni pasaytiring", '#ffb74d'); });
 canvas.addEventListener('webglcontextrestored', () => location.reload());
 window.__yuk.cam = cam;
-window.__yuk.step = (sec, render = false) => { for (let t = 0; t < sec; t += 1 / 30) tick(1 / 30, !render); if (render) renderer.render(scene, camera); };
+window.__yuk.step = (sec, render = false) => { for (let t = 0; t < sec; t += 1 / 30) tick(1 / 30, !render); if (render) draw(); };
+addEventListener('visibilitychange', () => { if (document.hidden) saveLand(); });
+/** Yer ko'rinishi, o't, daraxt va butalar o'zgargan tuproqqa moslashadi */
+function landTick(dt, all) {
+  view.update(camera.position.x, camera.position.z, all);
+  landT += dt; if (landT > 0.25 && land.chg) {
+    landT = 0; const [i0, i1, j0, j1] = land.chg, x0 = i0 * CELL - HX, x1 = i1 * CELL - HX, z0 = j0 * CELL - HZ, z1 = j1 * CELL - HZ; land.chg = null; grassRing.touch(x0, x1, z0, z1);
+    let n = 0; for (const c of [...treeCols]) if (c.tree && !c.tree.felled && c.x > x0 - 1 && c.x < x1 + 1 && c.z > z0 - 1 && c.z < z1 + 1 && c.tree.y + 0.15 - terrainH(c.x, c.z) > 0.6 && n++ < 2) { const e = 1.2, gx = terrainH(c.x + e, c.z) - terrainH(c.x - e, c.z), gz = terrainH(c.x, c.z + e) - terrainH(c.x, c.z - e); nature.trees.fell(c, -gx + 0.01, -gz, 'root', 0.12); }
+    for (const s of SOFT) if (!s.off && s.x > x0 && s.x < x1 && s.z > z0 && s.z < z1 && Math.abs(terrainH(s.x, s.z) - s.y) > 0.25) { s.off = true; s.m.setMatrixAt(s.i, ZERO4); s.m.instanceMatrix.needsUpdate = true; }
+  }
+  const gx = camera.position.x + (active.x - camera.position.x) * 0.75, gz = camera.position.z + (active.z - camera.position.z) * 0.75; grassRing.update(cam.mode === 'cab' ? camera.position.x : gx, cam.mode === 'cab' ? camera.position.z : gz, all);
+}
 function tick(dt, noRender) {
   time += dt;
   if (started) {
@@ -928,48 +1062,49 @@ function tick(dt, noRender) {
   scene.updateMatrixWorld();
   for (const v of vehicles) v.updateVisual();
   if (started) {
-    excavatorLogic(dt); wheelLoaderLogic(dt); craneLogic(dt); forkLogic(dt); updateBlocks(dt); truckLogic(dt); truckLogic(dt, adt); tripLogic(dt); rushLogic(dt); timber.update(dt); towLogic(dt); furaTripLogic(); site.update(dt, vehicles, active, dozer, exc); crusher.update(dt, vehicles, active);
+    excavatorLogic(dt); wheelLoaderLogic(dt); craneLogic(dt); forkLogic(dt); updateBlocks(dt); truckLogic(dt); truckLogic(dt, adt); truckLogic(dt, mine); tripLogic(dt); rushLogic(dt); timber.update(dt); towLogic(dt); furaTripLogic(); farm.update(dt); site.update(dt, active); nature.update(dt); roads.update(dt, active, time); crusher.update(dt, vehicles, active);
     achT += dt; if (achT > 1) { achT = 0; achLogic(); }
     yardT += dt; if (yardT > 4) { yardT = 0; refillYard(); }
   }
-  for (const f of fields) f.update();
+  if (started) cabAnim(active, dt, cam.mode === 'cab'); cabT += dt; if (cabT > 0.3) { cabT = 0; for (const v of vehicles) if (v.ck && v.ck.cabs) { const on = v === active && cam.mode === 'cab' || camera.position.distanceToSquared(v.group.position) < 900; for (const c of v.ck.cabs) c.visible = on; } }
+  landTick(dt);
   grains.update(dt); puffs.update(dt);
   updateCamera(dt);
 
   // ob-havo
-  const target = clamp(rainMask(cam.t.x) * G.weather + (state.lvl >= 4 ? 0.15 : 0), 0, 1);
-  rainI = lerp(rainI, target, 1 - Math.exp(-1.2 * dt));
   // kun va tun: kunduzi 1 soat = 60 s, tunda 1 soat = 18 s
-  if (state.dayCycle === false) state.hour = 11;
+  if (state.dayCycle === false) state.hour = state.holdHour ?? 11;
   else if (started) { const hh = state.hour ?? 9, night = hh % 24 < 5.5 || hh % 24 > 19.5; state.hour = (hh + dt / (night ? 18 : 60)) % 24; }
   const DL = dayLight(state.hour ?? 9), day = DL.day;
-  G.rainI = rainI; updateRain(dt, rainI); updateSky(rainI, time, DL);
-  uWet.value = clamp(rainI * 1.3 + 0.15, 0, 1);
-  scene.fog.color.copy(FOG_CLEAR).lerp(FOG_GOLD, DL.gold * 0.55).lerp(FOG_RAIN, rainI).lerp(FOG_NIGHT, 1 - day); scene.fog.near = lerp(120, 25, rainI); scene.fog.far = lerp(650, 190, rainI) * lerp(0.55, 1, day);
+  updateWeather(dt, rainMask(cam.t.x) * G.weather, day, cam.mode === 'cab', vehicles); trafficTracks(dt, carCols); glassTick(dt); if (started) { SnowJob.update(dt, active); Pipes.update(dt, { crane, exc, active, day, turn: (keys.Comma ? 1 : 0) - (keys.Period ? 1 : 0) }); } rainI = WX.rain; const gloom = Math.max(rainI, WX.cloud * 0.78), fogK = Math.max(rainI * 0.75, WX.fog);
+  G.rainI = rainI; updateSky(gloom, time, DL);
+  uWet.value = clamp(Math.max(rainI * 1.3, WX.wet) + 0.15, 0, 1);
+  scene.fog.color.copy(FOG_CLEAR).lerp(FOG_GOLD, DL.gold * 0.55 * (1 - gloom)).lerp(WX.snow > 0.1 || WX.fog > 0.5 ? FOG_SNOW : FOG_RAIN, Math.max(gloom * 0.85, fogK)).lerp(FOG_NIGHT, 1 - day); scene.fog.near = lerp(150, 4, fogK); scene.fog.far = lerp(980, 85, Math.pow(fogK, 0.7)) * lerp(0.55, 1, day);
   if (rainI > 0.6 && Math.random() < dt * 0.07 * rainI) { flash = 1; thunder(); }
   flash = Math.max(0, flash - dt * 3);
   const lit = day > 0.04;
   sun.color.copy(lit ? SUN_DAY : MOON); if (lit) sun.color.lerp(SUN_GOLD, DL.gold);
-  sun.intensity = (lit ? lerp(3.2, 0.35, rainI) * day : 0.5 * (1 - rainI * 0.7)) + flash * 4;
-  hemi.color.copy(HEMI_DAY).lerp(HEMI_NIGHT, 1 - day); hemi.intensity = lerp(0.35, 0.55, rainI) * lerp(0.45, 1, day) + flash * 2;
-  renderer.toneMappingExposure = lerp(0.95, 1.15, rainI) * lerp(1.3, 1, day);
+  sun.intensity = (lit ? lerp(4.3, 0.35, gloom) * day : 0.5 * (1 - rainI * 0.7)) + flash * 4;
+  hemi.color.copy(HEMI_DAY).lerp(HEMI_NIGHT, 1 - day); hemi.intensity = lerp(0.22, 0.75, gloom) * lerp(0.45, 1, day) + flash * 2;
+  renderer.toneMappingExposure = lerp(0.95, 1.12, gloom) * (land.E ? 1 - 0.16 * clamp(land.G * 6, 0, 1) * day : 1) * lerp(1.3, 1, day);
   for (const m of [MAT.orange, MAT.yellow, MAT.white, MAT.green, MAT.blue]) m.roughness = lerp(0.36, 0.12, rainI);
-  const headI = Math.max(rainI > 0.2 ? 90 * rainI : 0, day < 0.6 ? 120 * (1 - day) : 0);
-  for (const v of [kamaz, fura, dozer]) v.head.intensity = headI;
+  const headI = Math.max(rainI > 0.2 ? 90 * rainI : 0, WX.fog > 0.5 ? 60 * WX.fog : 0, day < 0.6 ? 120 * (1 - day) : 0);
+  for (const v of [kamaz, fura, dozer, adt, mine]) v.head.intensity = headI;
   // ish chirog'i: faralari yo'q texnika (ekskavator, kran, yog'och krani) uchun tunda tepadan yoritadi
   const wlOn = !active.head && day < 0.6; workL.intensity = wlOn ? 260 * (1 - day) : 0;
   if (wlOn) { const fx = Math.sin(active.yaw), fz = Math.cos(active.yaw); workL.position.set(active.x - fx * 1.5, active.group.position.y + 7, active.z - fz * 1.5); workL.target.position.set(active.x + fx * 7, active.group.position.y, active.z + fz * 7); }
   if (G.water) { const n = G.water.material.normalMap; n.offset.x += dt * (0.012 + rainI * 0.05); n.offset.y += dt * 0.008; }
-  updateScenery(dt, time, day < 0.45); updateWater(dt, vehicles);
+  updateScenery(dt, time, day < 0.45); updateTown(dt, vehicles, state.roads, 1 - clamp(day * 1.6, 0, 1), camera.position, () => horn(true)); updateRising(dt); updateWater(dt, vehicles);
   if (G.stream) { const n = G.stream.material.normalMap; n.offset.x += dt * (0.09 + rainI * 0.08); n.offset.y += dt * 0.01 * Math.sin(time * 0.3); }
   if (started && (active.water || 0) > 0.7 && active.sink > 0.6) toast(`💧 ${active.name} suvga botib qoldi! Boshqa texnikaga o'tib, tros (K) bilan tortib chiqaring`, '#7fd3ff', 'drown', 8);
   if (G.mist) for (const s of G.mist) { s.position.x += dt * s.userData.v; if (s.position.x > 170) s.position.x = 90; }
-  G.windU.value = time * (1 + rainI);
+  windT += dt * (0.6 + WX.wind * 0.9 + rainI * 0.4); G.windU.value = windT;
 
-  updateAudio(rainI, time);
+  if (started) SND.updateAudio(dt, time, active, cam.mode === 'cab', day, nearCar(dt), camera.position);
   hudT += dt; if (hudT > 0.1) { hudT = 0; updateHUD(); if (!$('mini').classList.contains('off')) drawMini(); }
   if (cardT > 0) { cardT -= dt; if (cardT <= 0) $('card').classList.add('hide'); }
-  saveT += dt; if (saveT > 6) { saveT = 0; save(); }
-  if (!noRender) renderer.render(scene, camera);
+  saveT += dt; if (saveT > 6) { saveT = 0; save(); if (++landN % 4 === 0) saveLand(); }
+  if (!noRender) draw();
 }
+function draw() { cabRender(active, cam.mode === 'cab' && started); Post.render(); }
 requestAnimationFrame(frame);

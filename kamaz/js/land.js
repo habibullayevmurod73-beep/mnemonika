@@ -1,0 +1,449 @@
+/* Yagona yer: butun xarita 0.5 m kataklarda — hamma joyini qazish, surish, to'kish, bosib tekislash mumkin.
+   H  — hozirgi sath, S0 — tabiiy (dastlabki) sath, B — qazib bo'lmaydigan asos (asfalt, bino tagi, qoya).
+   Tuproq qatlamlari: o't → qora tuproq → qizg'ish loy → tosh aralash. Ko'chirilgan material turi (M) va zichligi (P) saqlanadi.
+   Ko'rinish: 40 m bo'laklar, masofaga qarab 0.5 / 1 / 2 / 4 m aniqlikda. */
+import { THREE, T, Q, scene, clamp, lerp, smooth, mulberry, TX, surf } from './core.js';
+
+export const CELL = 0.5, HX = 320, HZ = 160;
+const NX = HX * 2 / CELL + 1, NZ = HZ * 2 / CELL + 1, NN = NX * NZ;
+const NX1 = HX * 2 + 1, NZ1 = HZ * 2 + 1;
+/** Material turlari */
+export const M_SOIL = 0, M_SAND = 1, M_GRAVEL = 2, M_CLAY = 3, M_RUBBLE = 4, M_SNOW = 5;
+export const MAT_NAME = ['tuproq', 'qum', "shag'al", 'loy tuproq', 'tosh aralash', 'qor'];
+export const MAT_COL = [[0.2, 0.135, 0.08], [0.76, 0.62, 0.4], [0.5, 0.47, 0.42], [0.42, 0.26, 0.15], [0.42, 0.37, 0.32], [0.9, 0.93, 0.97]];
+const REPOSE = [0.8, 0.66, 0.72, 0.86, 0.84, 0.9];
+const D_TOP = 0.3, D_CLAY = 1.7;
+
+export const uWet = { value: 0 }, uSnow = { value: 0 };
+
+export class Land {
+  constructor() {
+    this.H = new Float32Array(NN); this.S0 = new Float32Array(NN); this.B = new Float32Array(NN); this.V = new Float32Array(NN).fill(1e9);   // V — tegilmagan (qattiq) yerning usti
+    this.M = new Uint8Array(NN); this.U = new Uint8Array(NN); this.P = new Uint8Array(NN); this.K = new Uint8Array(NN);
+    this.sp = new Uint8Array(NX1 * NZ1 * 8);
+    this.wall = new Uint8Array(NN); this.wallL = [];
+    this.area = CELL * CELL; this.lastMat = M_SOIL; this.ver = 0; this.chg = null; this.saveDirty = false;
+    this.isLand = true; this.wetAt = null;
+    // kesakli tuproq bir tekis yotmaydi: har katakda doimiy kichik notekislik
+    this.lump = new Uint8Array(NN); { const r = mulberry(7); for (let k = 0; k < NN; k++) this.lump[k] = r() * 256; }
+  }
+  /** Boshlang'ich relyef: ground(x,z) → sath, depth(x,z,h) → qazish chuqurligi, splat(x,z,h,out[7],slope) → qoplama ulushlari */
+  init(ground, depth, splat) {
+    const g = new Float32Array(NX1 * NZ1), d = new Float32Array(NX1 * NZ1), o = new Float32Array(8);
+    for (let j = 0, k = 0; j < NZ1; j++) for (let i = 0; i < NX1; i++, k++) { const x = i - HX, z = j - HZ; g[k] = ground(x, z); d[k] = depth(x, z, g[k]); }
+    for (let j = 0, k = 0; j < NZ1; j++) for (let i = 0; i < NX1; i++, k++) {
+      const a = g[k - (i > 0 ? 1 : 0)], b = g[k + (i < NX1 - 1 ? 1 : 0)], c = g[k - (j > 0 ? NX1 : 0)], e = g[k + (j < NZ1 - 1 ? NX1 : 0)];
+      o.fill(0); splat(i - HX, j - HZ, g[k], o, Math.hypot(b - a, e - c) / 2);
+      for (let q = 0; q < 8; q++) this.sp[k * 8 + q] = clamp(o[q], 0, 1) * 255;
+    }
+    for (let j = 0, k = 0; j < NZ; j++) for (let i = 0; i < NX; i++, k++) {
+      const i0 = i >> 1, j0 = j >> 1, ox = i & 1, oz = j & 1, p = j0 * NX1 + i0;
+      const h = (g[p] + g[p + ox] + g[p + oz * NX1] + g[p + ox + oz * NX1]) / 4, dd = Math.min(d[p], d[p + ox], d[p + oz * NX1], d[p + ox + oz * NX1]);
+      this.H[k] = this.S0[k] = h; this.B[k] = h - dd;
+    }
+  }
+  idx(x, z) { const i = clamp(Math.round((x + HX) / CELL), 0, NX - 1), j = clamp(Math.round((z + HZ) / CELL), 0, NZ - 1); return j * NX + i; }
+  _lerp(A, x, z) {
+    let fx = (x + HX) / CELL, fz = (z + HZ) / CELL;
+    fx = fx < 0 ? 0 : fx > NX - 1.001 ? NX - 1.001 : fx; fz = fz < 0 ? 0 : fz > NZ - 1.001 ? NZ - 1.001 : fz;
+    const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = j * NX + i;
+    return (A[k] * (1 - u) + A[k + 1] * u) * (1 - v) + (A[k + NX] * (1 - u) + A[k + NX + 1] * u) * v;
+  }
+  height(x, z) { const h = this._lerp(this.H, x, z); if (!this.E) return h; const d = this.snowAt(x, z); return d > 0.22 ? h + (d - 0.22) * 0.85 : h; }
+  /* ---- Qor: qalinlik D = max(0, G + E[k]); G — umumiy qatlam, E — shu katakdagi farq (surilgan joyda manfiy, uyumda musbat) ---- */
+  G = 0; E = null;
+  snowK(k) { const d = this.G + this.E[k]; return d > 0 ? d : 0; }
+  snowAt(x, z) {
+    if (!this.E) return 0; let fx = (x + HX) / CELL, fz = (z + HZ) / CELL; fx = clamp(fx, 0, NX - 1.001); fz = clamp(fz, 0, NZ - 1.001); const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = j * NX + i;
+    return (this.snowK(k) * (1 - u) + this.snowK(k + 1) * u) * (1 - v) + (this.snowK(k + NX) * (1 - u) + this.snowK(k + NX + 1) * u) * v;
+  }
+  /** Yuza sathi (qor bilan birga) */
+  topH(x, z) { return this._lerp(this.H, x, z) + this.snowAt(x, z); }
+  snowInit(noSnow) {
+    if (this.E) return; const E = this.E = new Float32Array(NN), H = this.H;
+    for (let j = 1; j < NZ - 1; j++) for (let i = 1; i < NX - 1; i++) { const k = j * NX + i, x = i * CELL - HX, z = j * CELL - HZ, s = Math.hypot(H[k + 1] - H[k - 1], H[k + NX] - H[k - NX]) / (2 * CELL); E[k] = noSnow(x, z, H[k]) ? -99 : (s > 0.75 ? -(s - 0.75) * 0.5 : 0) + 0.05 * Math.sin(x * 0.21 + Math.sin(z * 0.13) * 2) * Math.cos(z * 0.17) - (this.K[k] ? 0.1 : 0); }
+    this.view.mark(1, NX - 2, 1, NZ - 2);
+  }
+  /** Umumiy qatlam o'zgarishi: eriganda surilgan joylar «eslab qolinmaydi», uyumlar sekinroq eriydi */
+  setSnow(g) {
+    if (!this.E) return; const d = g - this.G; this.G = g; uSnow.value = g; if (d >= 0) return; this._melt = (this._melt || 0) - d; if (this._melt < 0.02) return; const q = this._melt * 0.45; this._melt = 0;
+    const E = this.E; for (let k = 0; k < NN; k++) { const e = E[k]; if (e < -50) continue; if (e > 0.12) E[k] = e + q; else if (g + e < 0) E[k] = -g; } this.view.mark(1, NX - 2, 1, NZ - 2);
+  }
+  addSnow(x, z, vol, rad = 0.6) {
+    if (!this.E || vol <= 0) return; let sum = 0; const E = this.E, lp = this.lump; this._cells(x, z, rad, (k, w) => { sum += w * (0.6 + 0.8 * lp[k] / 256); }); if (sum <= 0) return; const q = vol / sum / this.area;
+    this.relaxSnow(this._cells(x, z, rad, (k, w) => { if (E[k] < -50) return; if (this.G + E[k] < 0) E[k] = -this.G; E[k] += q * w * (0.6 + 0.8 * lp[k] / 256); }));
+  }
+  takeSnow(x, z, vol, rad = 0.8) {
+    if (!this.E) return 0; let sum = 0, got = 0; this._cells(x, z, rad, (k, w) => { sum += Math.min(this.snowK(k), 1.2) * w; }); if (sum < 1e-4) return 0; const q = vol / this.area / sum;
+    const bb = this._cells(x, z, rad, (k, w) => { const d = this.snowK(k); if (d <= 0) return; const a = Math.min(d, q * Math.min(d, 1.2) * w); this.E[k] -= a; got += a; }); this.relaxSnow(bb); return got * this.area;
+  }
+  /** Qor uyumi o'z qiyaligigacha to'kiladi; tegilmagan qatlam devori tik turaveradi */
+  relaxSnow(bb, iters = 5) {
+    let [i0, i1, j0, j1] = bb; const { H, E } = this, G = this.G; let moved = true;
+    const flow = (a, b) => {
+      let da = G + E[a], db = G + E[b]; if (da < 0) da = 0; if (db < 0) db = 0; let df = H[a] + da - H[b] - db; if (df < 0) { const t = a; a = b; b = t; da = db; df = -df; }
+      const lim = (da > G + 0.12 ? 0.86 : 1.5) * CELL; if (df <= lim || da < 0.01 || E[b] < -50) return; const m = Math.min((df - lim) * 0.42, da); if (G + E[b] < 0) E[b] = -G; E[a] -= m; E[b] += m; moved = true;
+    };
+    for (let it = 0; it < iters && moved; it++) { moved = false; i0 = Math.max(1, i0 - 1); j0 = Math.max(1, j0 - 1); i1 = Math.min(NX - 2, i1 + 1); j1 = Math.min(NZ - 2, j1 + 1); for (let j = j0; j <= j1; j++) for (let k = j * NX + i0, e = j * NX + i1; k <= e; k++) { flow(k, k + 1); flow(k, k + NX); } }
+    this._mark(i0, i1 + 1, j0, j1 + 1);
+  }
+  /** Otval qor qatlamini kesadi: cutY dan yuqorisi olinadi, bins — eniga bo'lingan hajm (m³) */
+  scrapeSnow(ex, ez, cutY, fx, fz, W, b0, b1, bins, tilt = 0) {
+    if (!this.E) return 0; const { E, H } = this, nb = bins.length; let tot = 0; const G = this.G;
+    const bb = this._rect(ex, ez, fx, fz, W, b0, b1, (k, a) => { const d = G + E[k]; if (d < 0.004) return; let lo = Math.max(0, cutY + tilt * a - H[k]); if (lo < 0.05) lo = 0; const t = d - lo; if (t <= 0.003) return; E[k] -= t; const c = t * this.area; tot += c; bins[Math.min(nb - 1, Math.max(0, Math.floor((a + W / 2) / W * nb)))] += c; });
+    if (tot > 0) this._mark(...bb); return tot;
+  }
+  /** G'ildirak va gusenitsa qorni bosib iz qoldiradi */
+  pressSnow(x, z, r, k0 = 0.7) {
+    if (!this.E || this.G + 0.01 <= 0 && this.snowAt(x, z) < 0.02) return; let any = false; const { E } = this, G = this.G;
+    const bb = this._cells(x, z, r * 0.75, (k, w) => { const d = G + E[k]; if (d < 0.03 || w < 0.25) return; const t = Math.max(0.025, d > 0.3 ? d - 0.16 : d * 0.3), m = (d - t) * k0 * Math.min(1, w * 1.4); if (m < 0.004) return; E[k] -= m; any = true; }); if (any) this._mark(...bb);
+  }
+  ground(x, z) { return this._lerp(this.S0, x, z); }
+  rock(x, z) { return this._lerp(this.B, x, z); }
+  /** Qaziladigan qalinlik (eski SandField.sample ma'nosi) */
+  sample(x, z) { return this._lerp(this.H, x, z) - this._lerp(this.B, x, z); }
+  inside(x, z) { return Math.abs(x) < HX - 2 && Math.abs(z) < HZ - 2; }
+  /** Katakdagi eng ustki material */
+  top(k) {
+    const d = this.S0[k] - this.H[k];
+    if (this.U[k] && d < -0.015) return this.M[k];
+    const i = k % NX, j = (k - i) / NX, s = ((j >> 1) * NX1 + (i >> 1)) * 8;
+    if (this.sp[s + 5] > 110 && d < 1.2) return M_SAND; if (this.sp[s + 3] > 120 && d < 0.5) return M_GRAVEL;
+    return d < D_TOP ? M_SOIL : d < D_CLAY ? M_CLAY : M_RUBBLE;
+  }
+  matAt(x, z) { const k = this.idx(x, z); return this.E && this.snowK(k) > 0.08 ? M_SNOW : this.top(k); }
+  /** Tegilmagan qatlam qattiqligi 0…1: qora tuproq yumshoq, loy qattiq, toshloq juda qattiq; bo'shatilgan joy — 0 */
+  hard(k) {
+    const v = this.V[k]; if (this.H[k] > v + 0.05 || this.S0[k] - this.B[k] < 0.02) return 0; const d = this.S0[k] - v, i = k % NX, j = (k - i) / NX, s = ((j >> 1) * NX1 + (i >> 1)) * 8;
+    if (this.sp[s + 5] > 110 && d < 1.2) return 0.05; return d < D_TOP ? 0.12 : d < D_CLAY ? 0.55 : 1;
+  }
+  hardAt(x, z) { return this.hard(this.idx(x, z)); }
+  /** Riper: qattiq qatlamni depth chuqurlikkacha yoradi — tuproq ozgina ko'pchiydi. Yorilgan hajm (m³) qaytadi */
+  rip(x, z, rad, depth) {
+    let dv = 0; const { H, B, V, U, P, M, K, lump } = this;
+    const bb = this._cells(x, z, rad, (k, w) => {
+      if (w < 0.25 || K[k] || H[k] - B[k] < 0.05) return; const to = Math.max(B[k], H[k] - depth), v = Math.min(V[k], H[k]); if (v - to < 0.04) return;
+      const d = v - to, t = this.top(k); V[k] = to; H[k] += d * (0.05 + 0.2 * lump[k] / 256); M[k] = t; U[k] = 1; P[k] = 0; dv += d;
+    });
+    if (dv > 0) this._mark(...bb); return dv * this.area;
+  }
+  _virgin() { for (let k = 0; k < NN; k++) this.V[k] = Math.min(this.S0[k], this.H[k]); }
+  loose(k) { return this.U[k] && this.H[k] > this.S0[k] + 0.03; }
+  grass(x, z) { const k = this.idx(x, z); if (this.U[k] || this.S0[k] - this.B[k] < 0.02) return 0; const s = (clamp(Math.round(z + HZ), 0, NZ1 - 1) * NX1 + clamp(Math.round(x + HX), 0, NX1 - 1)) * 8, a = this.sp; return 1 - Math.min(255, a[s] + a[s + 1] + a[s + 2] + a[s + 3] + a[s + 4] + a[s + 5]) / 255; }
+  _mark(i0, i1, j0, j1) {
+    this.ver++; this.saveDirty = true;
+    const c = this.chg; if (!c) this.chg = [i0, i1, j0, j1]; else { c[0] = Math.min(c[0], i0); c[1] = Math.max(c[1], i1); c[2] = Math.min(c[2], j0); c[3] = Math.max(c[3], j1); }
+    if (this.view) this.view.mark(i0, i1, j0, j1);
+  }
+  _cells(x, z, rad, cb) {
+    const fx = (x + HX) / CELL, fz = (z + HZ) / CELL, r = Math.ceil(rad * 1.5 / CELL);
+    const i0 = Math.max(1, Math.floor(fx) - r), i1 = Math.min(NX - 2, Math.ceil(fx) + r), j0 = Math.max(1, Math.floor(fz) - r), j1 = Math.min(NZ - 2, Math.ceil(fz) + r);
+    const R2 = rad * rad * 2.25, s = 1 / (rad * rad * 0.5);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = (i - fx) * CELL, dz = (j - fz) * CELL, d2 = dx * dx + dz * dz; if (d2 <= R2) cb(j * NX + i, Math.exp(-d2 * s)); }
+    return [i0, i1, j0, j1];
+  }
+  add(x, z, vol, rad = 0.8, mat = this.lastMat) {
+    if (vol <= 0) return 0; if (mat === M_SNOW) { if (this.E) this.addSnow(x, z, vol, rad); return 0; } let sum = 0; const lp = this.lump, am = mat === M_SAND ? 0.15 : 0.9, lw = k => 1 + am * (lp[k] / 256 - 0.5); this._cells(x, z, rad, (k, w) => { sum += w * lw(k); }); if (sum <= 0) return vol;
+    const H = this.H, q = vol / sum / this.area;
+    const bb = this._cells(x, z, rad, (k, w) => { const a = q * w * lw(k); if (a < 1e-5) return; if (a > 0.004 || !this.U[k]) this.M[k] = mat; this.U[k] = 1; H[k] += a; this.P[k] = this.P[k] * 0.6; });
+    this.relax(bb); return 0;
+  }
+  remove(x, z, vol, rad = 0.9) {
+    if (this.E && this.snowAt(x, z) > 0.05) { const g = this.takeSnow(x, z, vol, rad); if (g > 0) { this.lastMat = M_SNOW; return g; } }
+    const H = this.H, B = this.B; let sum = 0, bk = -1, bw = 0;
+    this._cells(x, z, rad, (k, w) => { const h = H[k] - B[k]; if (h <= 0) return; sum += Math.min(h, 1.5) * w; if (w > bw) { bw = w; bk = k; } });
+    if (sum <= 1e-5) return 0;
+    this.lastMat = this.top(bk); let take = 0; const want = vol / this.area;
+    const bb = this._cells(x, z, rad, (k, w) => { const h = H[k] - B[k]; if (h <= 0) return; const a = Math.min(h, want * Math.min(h, 1.5) * w / sum); H[k] -= a; if (H[k] < this.V[k]) this.V[k] = H[k]; take += a; if (a > 0.003) { this.U[k] = 1; this.P[k] = 0; } });
+    this.relax(bb); return take * this.area;
+  }
+  /** Tuproq qulashi: uyum — tabiiy qiyalik burchagigacha, tegilmagan yer devori tikroq turadi */
+  relax(bb, iters = 5) {
+    let [i0, i1, j0, j1] = bb; const { H, S0, B, U, M, P, V } = this, wm = this.wallL.length ? this.wall : null;
+    // nam tuproq tikroq turadi, suvga to'yingan loy esa oqib yoyiladi
+    const wt = this.wetAt ? this.wetAt((i0 + i1) / 2 * CELL - HX, (j0 + j1) / 2 * CELL - HZ) : 0, rk = wt < 0.6 ? 1 + wt * 0.45 : lerp(1.27, 0.5, (wt - 0.6) / 0.4), wallK = wt > 0.75 ? 1 : 1.5, dmin = 0.64 * CELL * Math.min(rk, 1);
+    const flow = (a, b) => {
+      let df = H[a] - H[b]; if (df < 0) { const t = a; a = b; b = t; df = -df; }
+      if (df < dmin) return;                                        // eng kichik qiyalik chegarasidan ham past
+      const over = H[a] - S0[a], lim = (over > 0.03 && U[a] ? REPOSE[M[a]] * rk : wallK) * CELL; if (df <= lim) return;
+      if (wm && wm[b]) return; const m = Math.min((df - lim) * 0.45, H[a] - B[a]); if (m <= 0) return;
+      const t = this.top(a); H[a] -= m; if (H[a] < V[a]) V[a] = H[a]; H[b] += m; if (m > 0.004) { U[a] = 1; U[b] = 1; M[b] = t; P[b] = 0; }
+      moved = true;
+    };
+    let moved = true;
+    for (let it = 0; it < iters && moved; it++) {
+      moved = false; i0 = Math.max(1, i0 - 1); j0 = Math.max(1, j0 - 1); i1 = Math.min(NX - 2, i1 + 1); j1 = Math.min(NZ - 2, j1 + 1);
+      for (let j = j0; j <= j1; j++) for (let k = j * NX + i0, e = j * NX + i1; k <= e; k++) { flow(k, k + 1); flow(k, k + NX); }
+    }
+    this._mark(i0, i1 + 1, j0, j1 + 1);
+  }
+  _rect(ex, ez, fx, fz, W, b0, b1, cb) {
+    const lx = fz, lz = -fx, R = Math.hypot(W / 2, Math.max(-b0, b1)) + 0.1;
+    const i0 = Math.max(1, Math.floor((ex - R + HX) / CELL)), i1 = Math.min(NX - 2, Math.ceil((ex + R + HX) / CELL)), j0 = Math.max(1, Math.floor((ez - R + HZ) / CELL)), j1 = Math.min(NZ - 2, Math.ceil((ez + R + HZ) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const dx = i * CELL - HX - ex, dz = j * CELL - HZ - ez, a = dx * lx + dz * lz, b = dx * fx + dz * fz;
+      if (Math.abs(a) <= W / 2 && b >= b0 && b <= b1) cb(j * NX + i, a, b);
+    }
+    return [i0, i1, j0, j1];
+  }
+  /** Otval izi: tig' ostidagi cutY dan yuqori hamma tuproq olinadi; bins — eniga bo'lingan hajmlar (m³) */
+  scrape(ex, ez, cutY, fx, fz, W, b0, b1, bins, tilt = 0, bite = 1) {
+    let tot = 0, blk = 0, nf = 0; const nb = bins.length, V = this.V, cnt = this._cnt || (this._cnt = new Float32Array(5)); cnt.fill(0);
+    const bb = this._rect(ex, ez, fx, fz, W, b0, b1, (k, a, b) => {
+      // qattiq yer: tig' bir yurishda faqat yupqa qatlam ololadi (bite — shu kadrda o'tilgan ulush), orqadagisiga tegmaydi
+      let lo = Math.max(cutY + tilt * a, this.B[k]); const v = Math.min(V[k], this.H[k]), front = b > -0.28;
+      if (lo < v) { const hd = this.hard(k); if (hd > 0.3) lo = front ? Math.max(lo, v - (hd > 0.8 ? 0.05 : 0.15) * bite) : v; if (front) { blk += lo - Math.max(cutY + tilt * a, this.B[k]); } }
+      if (front) nf++;
+      const t = this.H[k] - lo; if (t <= 0.004) return;
+      cnt[this.top(k)] += t; this.H[k] = lo; if (lo < V[k]) V[k] = lo; this.U[k] = 1; this.P[k] = Math.max(this.P[k], 70);
+      const c = t * this.area; tot += c; bins[Math.min(nb - 1, Math.max(0, Math.floor((a + W / 2) / W * nb)))] += c;
+    });
+    this.block = nf ? blk / nf : 0;      // tig' yetolmagan o'rtacha chuqurlik (m)
+    if (tot > 0) { let m = 0; for (let i = 1; i < 5; i++) if (cnt[i] > cnt[m]) m = i; this.lastMat = m; this._mark(...bb); }
+    return tot;
+  }
+  setWall(ex, ez, fx, fz, W, b0, b1) { this._rect(ex, ez, fx, fz, W, b0, b1, k => { this.wall[k] = 1; this.wallL.push(k); }); }
+  clearWall() { for (const k of this.wallL) this.wall[k] = 0; this.wallL.length = 0; }
+  /** G'ildirak/gusenitsa bosimi: yumshoq tuproq zichlashadi va cho'kadi, o't bosilib yo'l paydo bo'ladi */
+  /* To'kma tuproqni g'ildirak va gusenitsa faqat yarmigacha zichlaydi — to'liq zichlash uchun katok kerak */
+  press(x, z, r, k0 = 1) {
+    let any = false; const { H, B, S0, U, P } = this;
+    const bb = this._cells(x, z, r * 0.7, (k, w) => {
+      if (H[k] - B[k] < 0.02 || this.K[k]) return; const p = P[k], np = Math.min(U[k] ? 128 : 255, p + 46 * w * k0); if (np <= p) return; P[k] = np; any = true;
+      const soft = U[k] ? (H[k] > S0[k] + 0.03 ? 0.05 : 0.018) : 0.006; H[k] -= Math.min(H[k] - B[k], soft * w * k0 * (1 - p / 255));
+      if (!U[k] && np > 150) { U[k] = 1; }
+    });
+    if (any) this._mark(...bb);
+  }
+  /** Katok barabani ostidagi to'rtburchak: cb(k). hw — yarim eni, hl — yarim uzunligi */
+  _drum(x, z, fx, fz, hw, hl, cb) {
+    const r = Math.ceil((hw + hl) / CELL), ci = Math.round((x + HX) / CELL), cj = Math.round((z + HZ) / CELL), i0 = Math.max(1, ci - r), i1 = Math.min(NX - 2, ci + r), j0 = Math.max(1, cj - r), j1 = Math.min(NZ - 2, cj + r);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = i * CELL - HX - x, dz = j * CELL - HZ - z; if (Math.abs(dx * fx + dz * fz) <= hl && Math.abs(dx * fz - dz * fx) <= hw) cb(j * NX + i); }
+    return [i0, i1, j0, j1];
+  }
+  /** Zichlash: tuproq massasi o'zgarmaydi, bo'shliqlar kamayib hajmi kichrayadi (16% gacha). Qalin qatlamning tubi yaxshi zichlanmaydi —
+   *  shuning uchun yupqa qatlamlab yotqizish kerak. Cho'kkan hajm (m³) qaytadi */
+  roll(x, z, fx, fz, hw, hl, pw) {
+    const { H, B, V, U, P, K } = this, L = []; let m = 0, dv = 0;
+    const bb = this._drum(x, z, fx, fz, hw, hl, k => { if (!K[k] && U[k] && H[k] - B[k] > 0.02) { L.push(k); m += H[k]; } }); if (!L.length) return 0; m /= L.length;
+    for (const k of L) {
+      if (Math.abs(H[k] - m) < 0.4) H[k] += (m - H[k]) * 0.12;                     // baraban notekislikni yoyadi (hajm saqlanadi)
+      const t = Math.max(0, H[k] - Math.min(V[k], H[k])); if (t < 0.02) { if (pw > 20) P[k] = Math.max(P[k], 165); else P[k] = Math.min(255, P[k] + pw); continue; }
+      const p = P[k], q = Math.min(255, p + pw * (1 - p / 275) / (1 + Math.max(0, t - 0.5) * 1.3)), n = Math.floor(q) + (Math.random() < q % 1 ? 1 : 0); if (n <= p) continue;
+      const s = Math.min(H[k] - B[k], t * 0.16 * (n - p) / 255); P[k] = n; H[k] -= s; dv += s;
+    }
+    this._mark(...bb); return dv * this.area;
+  }
+  /** Katak zichligi 0…1: tegilmagan yer va asfalt — zich; qirilgan yuza ham bir marta katokdan o'tishi kerak */
+  dense(k) { return this.K[k] || !this.U[k] ? 1 : this.P[k] / 255; }
+  density(x, z, fx, fz, hw, hl) { let s = 0, n = 0; this._drum(x, z, fx, fz, hw, hl, k => { s += this.dense(k); n++; }); return n ? s / n : 1; }
+  /** Qazib bo'lmaydigan joy (bino, asfalt, uskuna tagi) */
+  lock(x, z, r, road = false) { const r2 = r * r, n = Math.ceil(r / CELL), ci = Math.round((x + HX) / CELL), cj = Math.round((z + HZ) / CELL);
+    for (let j = Math.max(0, cj - n); j <= Math.min(NZ - 1, cj + n); j++) for (let i = Math.max(0, ci - n); i <= Math.min(NX - 1, ci + n); i++) { const dx = i * CELL - HX - x, dz = j * CELL - HZ - z; if (dx * dx + dz * dz <= r2) { const k = j * NX + i; this.B[k] = Math.max(this.B[k], this.S0[k]); if (road) this.K[k] = 1; } } }
+  /** To'g'ri to'rtburchak yoki ixtiyoriy shakl bo'yicha katak boshiga ishlov */
+  each(x0, x1, z0, z1, cb) {
+    const i0 = clamp(Math.ceil((x0 + HX) / CELL), 1, NX - 2), i1 = clamp(Math.floor((x1 + HX) / CELL), 1, NX - 2), j0 = clamp(Math.ceil((z0 + HZ) / CELL), 1, NZ - 2), j1 = clamp(Math.floor((z1 + HZ) / CELL), 1, NZ - 2);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) cb(j * NX + i, i * CELL - HX, j * CELL - HZ);
+    this._mark(i0, i1, j0, j1);
+  }
+  /** Uyum qo'yish (fn — qo'shimcha balandlik) */
+  heap(x0, x1, z0, z1, mat, fn) { this.each(x0, x1, z0, z1, (k, x, z) => { const h = fn(x, z); if (h > 0.02) { this.H[k] = this.S0[k] + h; this.M[k] = mat; this.U[k] = 1; } }); }
+  volume(cx, cz, r) { let s = 0; const r2 = r * r; const i0 = Math.ceil((cx - r + HX) / CELL), i1 = Math.floor((cx + r + HX) / CELL), j0 = Math.ceil((cz - r + HZ) / CELL), j1 = Math.floor((cz + r + HZ) / CELL);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = i * CELL - HX - cx, dz = j * CELL - HZ - cz; if (dx * dx + dz * dz > r2) continue; const k = j * NX + i, d = this.H[k] - this.S0[k]; if (d > 0) s += d; } return s * this.area; }
+  update() {}
+  /* ---- Saqlash: dastlabki holatdan farq (IndexedDB) ---- */
+  snapshot() { this.H1 = Float32Array.from(this.H); this.M1 = Uint8Array.from(this.M); this.U1 = Uint8Array.from(this.U); this.saveDirty = false; this._virgin(); }
+  pack() { const d = new Int16Array(NN); for (let k = 0; k < NN; k++) d[k] = clamp(Math.round((this.H[k] - this.H1[k]) * 500), -32000, 32000); return { d, m: this.M.slice(), u: this.U.slice(), p: this.P.slice(), g: this.G, e: this.E ? Int16Array.from(this.E, e => clamp(Math.round(e * 500), -32000, 32000)) : null }; }
+  unpack(s) { if (!s || !s.d || s.d.length !== NN) return false; for (let k = 0; k < NN; k++) this.H[k] = Math.max(this.B[k], this.H1[k] + s.d[k] / 500); this.M.set(s.m); this.U.set(s.u); this.P.set(s.p); this._virgin(); if (s.e && s.g > 0) this.eSaved = s; this._mark(1, NX - 2, 1, NZ - 2); this.saveDirty = false; return true; }
+}
+
+/** Cho'mich, kuzov va otvaldagi yuk materiali (material turiga qarab) */
+export const LOAD_MAT = [['soil', 0xffffff, 1.5], ['sand', 0xffffff, 1.6], ['gravel', 0xffffff, 1.4], ['clay', 0xe8d9cc, 1.5], ['gravel', 0xd8c4ae, 2.1], ['plaster', 0xeef3fa, 1.2]].map(([set, color, m]) => surf(new THREE.MeshStandardMaterial({ color, roughness: 0.97 }), { set, m, k: 1 }));
+
+/* ---------------- Yer materiali ----------------
+   10 material ikkita qatlamli teksturada: tA — rang + balandlik, tB — normal + xiralik + soya.
+   Qatlamlar balandlik bo'yicha aralashadi (shag'al orasidan tuproq ko'rinadi), takror ko'rinmasligi uchun namuna siljitiladi, tik joyda yon proyeksiya ishlaydi. */
+export function makeLandMat() {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, { tA: { value: TX.layA }, tB: { value: TX.layB }, tPuddle: { value: T.puddle }, uWet, uSnow });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 splatA; attribute vec4 splatB; attribute vec4 splatC; varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec3 vWP; attribute vec4 snow; uniform float uSnow; varying float vSn;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nfloat snD=max(0.,uSnow+snow.x); if(snD>0.02) objectNormal=normalize(objectNormal/max(objectNormal.y,0.2)-vec3(snow.y,0.,snow.z)*smoothstep(0.02,0.06,snD));')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y+=snD>0.02?snD+snow.w:0.; vSn=snD; vWP=vec3(position.x,transformed.y,position.z);')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvA=splatA; vB=splatB; vC=splatC;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        precision highp sampler2DArray; uniform sampler2DArray tA,tB; uniform sampler2D tPuddle; uniform float uWet; varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec3 vWP; varying float vSn;
+        float gSn,gPud,gWet,gLoose,gStp,gAo,gRg; vec3 gDn,gCol; float gW; vec3 gNw; bool gX;
+        // takrorsiz namuna: joyga qarab ikki xil siljitilgan nusxa aralashadi
+        void smp(vec2 uv,float l,out vec4 a,out vec4 b){ float k=texture2D(tPuddle,uv*0.071).r*8.; float i=floor(k), f=fract(k); vec2 dx=dFdx(uv), dy=dFdy(uv); vec2 o1=sin(vec2(3.,7.)*i), o2=sin(vec2(3.,7.)*(i+1.));
+          vec4 a1=textureGrad(tA,vec3(uv+o1,l),dx,dy), a2=textureGrad(tA,vec3(uv+o2,l),dx,dy); float t=smoothstep(.25,.75,f+(a2.a-a1.a)*.35); a=mix(a1,a2,t); b=t<.02?textureGrad(tB,vec3(uv+o1,l),dx,dy):t>.98?textureGrad(tB,vec3(uv+o2,l),dx,dy):mix(textureGrad(tB,vec3(uv+o1,l),dx,dy),textureGrad(tB,vec3(uv+o2,l),dx,dy),t); }
+        void lay(float l,float w,float m,vec3 tint,float nk){ if(w<.012) return; vec4 a,b; vec3 d; vec2 u=vWP.xz/m;
+          if(gStp<.98){ smp(u,l,a,b); vec2 n=b.xy*2.-1.; d=vec3(n.x,0.,-n.y); } else { a=b=vec4(0.); d=vec3(0.); }
+          if(gStp>.02){ vec4 a2,b2; smp(gX?vWP.zy/m:vWP.xy/m,l,a2,b2); vec2 n=b2.xy*2.-1.; vec3 d2=gX?vec3(0.,-n.y,n.x):vec3(n.x,-n.y,0.); a=mix(a,a2,gStp); b=mix(b,b2,gStp); d=mix(d,d2,gStp); }
+          float k=w*exp(9.*(a.a-.5)*(1.-min(w,1.))); gCol+=a.rgb*tint*k; gDn+=d*k*nk; gRg+=b.z*k; gAo+=b.w*k; gW+=k; }`)
+      .replace('#include <map_fragment>', `
+        gNw=normalize(cross(dFdx(vWP),dFdy(vWP))); if(gNw.y<0.) gNw=-gNw; { vec3 q=inverseTransformDirection(normalize(vNormal),viewMatrix); gNw=q; } gX=abs(gNw.x)>abs(gNw.z); gStp=smoothstep(.78,.60,gNw.y);
+        vec2 xz=vWP.xz; float big=texture2D(tPuddle,xz*0.026).r, mid=texture2D(tPuddle,xz*0.11+.3).r, far=texture2D(tPuddle,xz*0.0061+.7).r;
+        gCol=vec3(0.); gDn=vec3(0.); gRg=0.; gAo=0.; gW=0.; gLoose=vC.z;
+        float wT=vC.y, wY=vB.w, wX=vC.w, sum=vA.x+vA.y+vA.z+vA.w+vB.x+vB.y+wT+wY+wX, wG=max(0.,1.-sum);
+        // o't chegarasi dog'-dog': qalin joyi oldinga chiqadi
+        wG=clamp(wG*1.35-.12+(mid-.5)*.9*(1.-abs(wG*2.-1.)),0.,1.); if(sum<.003) wG=1.; float o1=(1.-wG)/max(sum,1e-3);
+        float pk=vC.x*(1.-wG), ls=gLoose, cut=1.-ls;
+        vec3 dry=mix(vec3(1.14,1.0,.86),vec3(.86,.98,.92),smoothstep(.3,.7,big)); 
+        lay(0.,wG,2.6,dry*mix(vec3(1.06,1.0,.9),vec3(.92,1.02,.95),far)*1.16,.85);
+        lay(1.,(vA.x)*o1,3.1,vec3(.92),.9);
+        lay(2.,vA.y*o1,2.8,vec3(1.),1.);
+        { float wr=(vA.z+wX*smoothstep(.38,.62,mid)*.8)*o1, fd=smoothstep(14.,55.,length(vViewPosition)); lay(3.,wr*(1.-fd*.85),mix(6.,3.4,step(vA.z,wX)),vec3(.98,.93,.86),1.15); lay(3.,wr*(.12+fd*.88),27.,vec3(.98,.93,.86),1.5); }
+        lay(4.,(vA.w+wX*.25)*o1,2.3,vec3(.92,.88,.82),1.);
+        lay(5.,vB.x*o1,4.2,vec3(1.),.8);
+        lay(6.,vB.y*o1,2.6,vec3(1.),.7+.3*ls);
+        // tuproq: bosilgan joyi silliq, qo'zg'algan joyi kesakli
+        float sm=clamp(pk*1.1,0.,.92);
+        lay(7.,wT*o1*(1.-sm),2.3,vec3(1.),1.15); lay(1.,wT*o1*sm,2.8,vec3(.36,.29,.25),.8);
+        float wC=(wY+wX*.45)*o1; lay(8.,wC*(1.-sm),2.5,mix(vec3(.93,.90,.86),vec3(.80,.74,.70),big)*mix(.86,1.,ls),mix(.8,1.2,ls)); lay(1.,wC*sm,2.9,vec3(1.08,.76,.58),.8);
+        float iw=1./max(gW,1e-4); vec3 col=gCol*iw; gDn*=iw; gRg*=iw; gAo*=iw;
+        col*=(.86+.28*big)*(.9+.2*far); col*=mix(1.,.86,pk);
+        gWet=clamp(vB.z*uWet,0.,1.); float pz=texture2D(tPuddle,xz*0.01).r;
+        gPud=smoothstep(0.56,0.62,pz)*gWet*clamp((vA.x+vA.y+pk*.6)*1.4,0.,1.)*(1.-gLoose);
+        gLoose*=(1.-wG)*(1.-0.7*pk);
+        col*=mix(1.0,0.55,gWet*0.85); col=mix(col,col*0.35+vec3(0.015,0.02,0.025),gPud);
+        { float brk=(gAo-.7)*0.07+(mid-0.5)*0.03; gSn=smoothstep(0.012,0.075,vSn+brk*step(0.004,vSn)); float sg=texture2D(tPuddle,xz*0.46).r, sb=texture2D(tPuddle,xz*0.011).r; vec3 sc=vec3(0.60,0.655,0.73)*(0.86+0.14*sg+0.16*sb); { vec2 q=floor(xz*70.); float z=fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453); sc+=step(0.9972,z)*0.9*fract(z*917.+dot(cameraPosition.xz,vec2(0.21,0.17))); }
+          if(gSn>.01){ vec4 a,b; smp(xz/3.7,6.,a,b); vec2 n=b.xy*2.-1.; gDn=mix(gDn,vec3(n.x,0.,-n.y)*(.30+.7*gLoose),gSn); sc*=.92+.14*a.a; gAo=mix(gAo,1.,gSn*.85); } col=mix(col,sc,gSn); gPud*=1.-gSn; gWet*=1.-gSn; }
+        diffuseColor.rgb*=col;`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor=clamp(gRg,.05,1.); roughnessFactor=mix(roughnessFactor,roughnessFactor*.6,gWet); roughnessFactor=mix(roughnessFactor,0.05,gPud); { vec2 q=floor(xz*90.); float s=fract(sin(dot(q,vec2(12.9898,78.233))+floor(dot(normalize(vViewPosition),vec3(31.,57.,23.))))*43758.5453); roughnessFactor=mix(roughnessFactor,s>0.985?0.12:0.62,gSn); }`)
+      .replace('#include <normal_fragment_maps>', `{ vec3 nw=normalize(gNw+gDn*1.25*(1.-gPud*.97)); normal=normalize((viewMatrix*vec4(nw,0.)).xyz); }`)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float o=mix(gAo,1.,gPud); reflectedLight.indirectDiffuse*=o; reflectedLight.indirectSpecular*=o; reflectedLight.directDiffuse*=mix(1.,o,.5); }');
+  };
+  m.customProgramCacheKey = () => 'land44'; return m;
+}
+
+/* ---------------- Ko'rinish: LOD bo'laklar ---------------- */
+const CH = 40, CC = CH / CELL, STEPS = [1, 2, 4, 8], CNX = HX * 2 / CH, CNZ = HZ * 2 / CH;
+const IDX = {};
+function indexFor(n) {
+  if (IDX[n]) return IDX[n]; const a = [], w = n + 1, S = w * w;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const p = j * w + i; if ((i + j) & 1) a.push(p, p + w, p + 1, p + 1, p + w, p + w + 1); else a.push(p, p + w, p + w + 1, p, p + w + 1, p + 1); }
+  // etak: 4 tomon
+  const sk = (e, top, flip) => { for (let q = 0; q < n; q++) { const t0 = top(q), t1 = top(q + 1), b0 = S + e * w + q, b1 = b0 + 1; a.push(t0, b0, t1, t1, b0, b1, t0, t1, b0, t1, b1, b0); } };
+  sk(0, q => q, false); sk(1, q => n * w + q, true); sk(2, q => q * w, true); sk(3, q => q * w + n, false);
+  return IDX[n] = new THREE.BufferAttribute(new Uint16Array(a), 1);
+}
+class Chunk {
+  constructor(view, ci, cj) {
+    this.v = view; this.i0 = ci * CC; this.j0 = cj * CC; this.x0 = ci * CH - HX; this.z0 = cj * CH - HZ; this.lod = -1; this.d = null;
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), view.mat); this.mesh.receiveShadow = true; this.mesh.matrixAutoUpdate = false; view.group.add(this.mesh);
+    this.mesh.onAfterRender = () => { if (this.g) this.g.userData.full = false; };   // to'liq nusxa videokartaga yetib bordi
+  }
+  setLod(l) {
+    if (l === this.lod) return; if (this.g) this.v.free(this.lod, this.g);
+    this.lod = l; this.g = this.v.take(l); this.mesh.geometry = this.g; this.mesh.castShadow = l === 0; this.d = null; this.build(0, CC / STEPS[l], true);
+  }
+  /** j-qatorlar r0…r1 (LOD qadamida) qayta hisoblanadi */
+  build(r0, r1, full) {
+    const L = this.v.L, { H, S0, U, M, P, K, sp } = L, st = STEPS[this.lod], n = CC / st, w = n + 1, g = this.g, pa = g.attributes.position.array, na = g.attributes.normal.array, A = g.attributes.splatA.array, Bb = g.attributes.splatB.array, C = g.attributes.splatC.array, N4 = g.attributes.snow.array, E = L.E, G = L.G;
+    let y0 = full ? 1e9 : this.y0, y1 = full ? -1e9 : this.y1; const sink = 0.02 + 0.035 * st, inv = 1 / (2 * st * CELL), lp = L.lump;
+    // bo'sh tuproq yuzasi g'adir-budur: kesak-kesak bo'lib yotadi, zichlangani silliq
+    const bm = st > 2 ? () => 0 : q => { if (!U[q] || K[q] || P[q] > 120 || M[q] === M_SAND) return 0; const e = Math.abs(H[q] - S0[q]); return (lp[q] / 256 - 0.45) * (1 - P[q] / 120) * (e > 0.3 ? 0.2 : e * 0.66); };
+    for (let j = r0; j <= r1; j++) {
+      const gj = this.j0 + j * st, z = gj * CELL - HZ;
+      for (let i = 0; i < w; i++) {
+        const gi = this.i0 + i * st, k = gj * NX + gi, v = j * w + i, h = H[k], y = K[k] && H[k] <= S0[k] + 0.03 ? h - sink : h + bm(k);
+        pa[v * 3] = gi * CELL - HX; pa[v * 3 + 1] = y; pa[v * 3 + 2] = z; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        const hl = H[gi >= st ? k - st : k], hr = H[gi + st < NX ? k + st : k], hu = H[gj >= st ? k - st * NX : k], hd = H[gj + st < NZ ? k + st * NX : k];
+        const lo = U[k] && !K[k] && st < 3, nx = (hl - hr + (lo ? bm(gi >= st ? k - st : k) - bm(gi + st < NX ? k + st : k) : 0)) * inv, nz = (hu - hd + (lo ? bm(gj >= st ? k - st * NX : k) - bm(gj + st < NZ ? k + st * NX : k) : 0)) * inv, l = 1 / Math.sqrt(nx * nx + nz * nz + 1); na[v * 3] = nx * l; na[v * 3 + 1] = l; na[v * 3 + 2] = nz * l;
+        if (E) { const q = v * 4, a = gi >= st ? k - st : k, b = gi + st < NX ? k + st : k, c = gj >= st ? k - st * NX : k, d = gj + st < NZ ? k + st * NX : k, D = m => { const e = G + E[m]; return e > 0 ? e : 0; }; N4[q] = E[k]; N4[q + 1] = (D(b) - D(a)) * inv; N4[q + 2] = (D(d) - D(c)) * inv; N4[q + 3] = h - y + 0.012; }
+        // qoplama
+        const s = ((gj >> 1) * NX1 + (gi >> 1)) * 8, o = v * 4;
+        const a0 = sp[s], a1 = sp[s + 1], a2 = sp[s + 2], a3 = sp[s + 3], b0 = sp[s + 4], b1 = sp[s + 5]; Bb[o + 2] = sp[s + 6];
+        if (!U[k]) { A[o] = a0; A[o + 1] = a1; A[o + 2] = a2; A[o + 3] = a3; Bb[o] = b0; Bb[o + 1] = b1; Bb[o + 3] = 0; C[o] = P[k]; C[o + 1] = C[o + 2] = C[o + 3] = 0; continue; }
+        const d = S0[k] - h, p = P[k]; A[o] = A[o + 1] = A[o + 2] = A[o + 3] = Bb[o] = Bb[o + 1] = Bb[o + 3] = C[o + 1] = C[o + 3] = 0; C[o] = p;
+        if (d < -0.015) {
+          const m = M[k]; C[o + 2] = 255 - p * 0.8;
+          if (m === M_SAND) Bb[o + 1] = 255; else if (m === M_GRAVEL) A[o + 3] = 255; else if (m === M_CLAY) Bb[o + 3] = 255; else if (m === M_RUBBLE) C[o + 3] = 255; else C[o + 1] = 255;
+        } else {
+          C[o + 2] = p > 60 ? 60 : 130; if (b1 > 110 && d < 1.2) { Bb[o + 1] = 255; continue; } if (a3 > 120 && d < 0.5) { A[o + 3] = 255; continue; }
+          const t = d < D_TOP ? 0 : Math.min(1, (d - D_TOP) / 0.3), q = d < D_CLAY ? 0 : Math.min(1, (d - D_CLAY) / 0.5); C[o + 1] = 255 * (1 - t); Bb[o + 3] = 255 * t * (1 - q); C[o + 3] = 255 * t * q;
+        }
+      }
+    }
+    // etak
+    const S = w * w, drop = 0.6 + st * 0.35, cp = (t, b) => { for (const [arr, m] of [[pa, 3], [na, 3], [A, 4], [Bb, 4], [C, 4], [N4, 4]]) for (let q = 0; q < m; q++) arr[b * m + q] = arr[t * m + q]; pa[b * 3 + 1] -= drop; };
+    for (let q = 0; q < w; q++) { cp(q, S + q); cp(n * w + q, S + w + q); cp(q * w, S + 2 * w + q); cp(q * w + n, S + 3 * w + q); }
+    // to'liq yangilanish hali yuborilmagan bo'lsa, qisman oraliq qo'shilmaydi (aks holda eski yer ko'rinib qoladi)
+    if (full) g.userData.full = true; const whole = g.userData.full;
+    for (const nm in g.attributes) { const a = g.attributes[nm]; if (whole) a.clearUpdateRanges(); else { a.addUpdateRange(r0 * w * a.itemSize, (r1 - r0 + 1) * w * a.itemSize); a.addUpdateRange(S * a.itemSize, 4 * w * a.itemSize); } a.needsUpdate = true; }
+    this.y0 = y0; this.y1 = y1; const bs = g.boundingSphere; bs.center.set(this.x0 + CH / 2, (y0 + y1) / 2, this.z0 + CH / 2); bs.radius = Math.hypot(CH * 0.708, (y1 - y0) / 2 + 2);
+  }
+}
+export class LandView {
+  constructor(land, mat) {
+    this.L = land; land.view = this; this.mat = mat; this.group = new THREE.Group(); this.group.name = 'land'; scene.add(this.group); this.pool = [[], [], [], []]; this.ch = [];
+    for (let j = 0; j < CNZ; j++) for (let i = 0; i < CNX; i++) this.ch.push(new Chunk(this, i, j));
+    this.R = Q.grass >= 40000 ? [42, 90, 190] : Q.grass >= 10000 ? [30, 70, 150] : [22, 50, 110];
+  }
+  take(l) {
+    const f = this.pool[l].pop(); if (f) return f; const n = CC / STEPS[l], c = (n + 1) * (n + 1) + 4 * (n + 1), g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(c * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(c * 3), 3));
+    for (const s of ['splatA', 'splatB', 'splatC']) g.setAttribute(s, new THREE.BufferAttribute(new Uint8Array(c * 4), 4, true));
+    g.setAttribute('snow', new THREE.BufferAttribute(new Float32Array(c * 4), 4)); for (let q = 0; q < c; q++) g.attributes.snow.array[q * 4] = -99;
+    g.setIndex(indexFor(n)); g.boundingSphere = new THREE.Sphere(); if (l === 0) for (const k in g.attributes) g.attributes[k].setUsage(THREE.DynamicDrawUsage); return g;
+  }
+  free(l, g) { for (const k in g.attributes) g.attributes[k].clearUpdateRanges(); if (this.pool[l].length < 6) this.pool[l].push(g); else g.dispose(); }
+  mark(i0, i1, j0, j1) {
+    const a0 = Math.max(0, Math.floor((i0 - 1) / CC)), a1 = Math.min(CNX - 1, Math.floor((i1 + 1) / CC)), b0 = Math.max(0, Math.floor((j0 - 1) / CC)), b1 = Math.min(CNZ - 1, Math.floor((j1 + 1) / CC));
+    for (let j = b0; j <= b1; j++) for (let i = a0; i <= a1; i++) { const c = this.ch[j * CNX + i], r0 = Math.max(0, j0 - 1 - c.j0), r1 = Math.min(CC, j1 + 1 - c.j0); if (!c.d) c.d = [r0, r1]; else { c.d[0] = Math.min(c.d[0], r0); c.d[1] = Math.max(c.d[1], r1); } }
+  }
+  update(cx, cz, all) {
+    let n = 0; const R = this.R;
+    for (const c of this.ch) {
+      const dx = Math.max(c.x0 - cx, 0, cx - c.x0 - CH), dz = Math.max(c.z0 - cz, 0, cz - c.z0 - CH), d = Math.hypot(dx, dz); c.dist = d;
+      let l = d < R[0] ? 0 : d < R[1] ? 1 : d < R[2] ? 2 : 3; if (l > c.lod && c.lod >= 0 && d < R[l - 1] + 6) l = c.lod;
+      c.want = l;
+    }
+    for (const c of this.ch) if (c.want !== c.lod && (all || c.lod < 0)) c.setLod(c.want);
+    if (!all) { let best = null; for (const c of this.ch) if (c.want !== c.lod && (!best || c.dist < best.dist)) best = c; if (best) best.setLod(best.want); }
+    // o'zgargan bo'laklar: yaqindagilar darhol, uzoqdagilar navbat bilan
+    for (const c of this.ch) if (c.d) { if (c.lod > 1 && ++n > 2) continue; const st = STEPS[c.lod], r0 = Math.max(0, Math.floor(c.d[0] / st)), r1 = Math.min(CC / st, Math.ceil(c.d[1] / st)); c.d = null; c.build(r0, r1, false); }
+  }
+}
+
+/* ---------------- O't halqasi: kamera atrofida zich o't ---------------- */
+export class GrassRing {
+  constructor(land, geo, mat, color) {
+    this.L = land; this.n = Q.grass >= 40000 ? 9 : 7; this.c = Q.grass >= 10000 ? 9 : 8; this.per = Math.floor(Q.grass * (Q.grass >= 40000 ? 1.25 : 1.4) / (this.n * this.n)); this.cells = []; this.color = color;
+    this.R = this.n * this.c / 2; this.uC = { value: new THREE.Vector3() }; const uR = { value: this.R };
+    const prev = mat.onBeforeCompile; mat.onBeforeCompile = (sh, r) => { prev && prev(sh, r); sh.uniforms.uGC = this.uC; sh.uniforms.uGR = uR;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uGC; uniform float uGR;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+        { float dd=distance(vec2(instanceMatrix[3][0],instanceMatrix[3][2]),uGC.xz); transformed*=1.0-smoothstep(uGR*0.72,uGR*0.98,dd); }
+        #endif`); };
+    for (let k = 0; k < this.n * this.n; k++) { const m = new THREE.InstancedMesh(geo, mat, this.per); m.receiveShadow = true; m.count = 0; m.boundingSphere = new THREE.Sphere(new THREE.Vector3(), this.c); scene.add(m); this.cells.push({ m, a: 1e9, b: 1e9, dirty: true }); }
+    this.M = new THREE.Matrix4(); this.C = new THREE.Color(); this.t = 0;
+  }
+  fill(o) {
+    const r = mulberry((o.a * 7349 + o.b * 9151) | 0), L = this.L, e = this.M.elements, c = this.c; let n = 0, ym = 0;
+    for (let k = 0; k < this.per; k++) {
+      const x = (o.a + r()) * c, z = (o.b + r()) * c, s0 = r(), rot = r() * 6.28, h1 = r(), h2 = r(), h3 = r(); if (Math.abs(x) > 310 || Math.abs(z) > 150) continue;
+      const g = L.grass(x, z); if (g < 0.3 || h3 > g * 1.15) continue; const kk = L.idx(x, z), pr = 1 - L.P[kk] / 255 * 0.8;
+      // o't to'p-to'p: joylarga qarab balandligi har xil
+      const pt = 0.55 + 0.45 * Math.sin(x * 0.13 + Math.sin(z * 0.09) * 2) * Math.cos(z * 0.11), s = (0.42 + s0 * 0.42) * (0.75 + 0.5 * pt), sy = s * (0.6 + h1 * 0.7) * pr, y = L.height(x, z) - 0.03, cs = Math.cos(rot) * s, sn = Math.sin(rot) * s;
+      e[0] = cs; e[1] = 0; e[2] = -sn; e[3] = 0; e[4] = 0; e[5] = sy; e[6] = 0; e[7] = 0; e[8] = sn; e[9] = 0; e[10] = cs; e[11] = 0; e[12] = x; e[13] = y; e[14] = z; e[15] = 1;
+      o.m.setMatrixAt(n, this.M); o.m.setColorAt(n++, this.color(this.C, x, z, h2, pt)); ym += y;
+    }
+    o.m.count = n; o.m.visible = n > 0; if (!n) return; o.m.instanceMatrix.needsUpdate = true; o.m.instanceColor.needsUpdate = true; o.m.boundingSphere.center.set((o.a + 0.5) * c, ym / n, (o.b + 0.5) * c); o.m.boundingSphere.radius = c * 0.75 + 3;
+  }
+  /** rect — o'zgargan yer (m) */
+  touch(x0, x1, z0, z1) { const c = this.c; for (const o of this.cells) if ((o.a + 1) * c > x0 && o.a * c < x1 && (o.b + 1) * c > z0 && o.b * c < z1) o.dirty = true; }
+  update(x, z, all) {
+    this.uC.value.set(x, 0, z); const N = this.n, a0 = Math.round(x / this.c - N / 2), b0 = Math.round(z / this.c - N / 2); let bud = all ? 1e9 : 2;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = a0 + i, b = b0 + j, o = this.cells[((b % N) + N) % N * N + ((a % N) + N) % N]; if (o.a !== a || o.b !== b) { o.a = a; o.b = b; o.dirty = true; o.m.visible = false; } if (o.dirty && bud > 0) { bud--; o.dirty = false; this.fill(o); } }
+  }
+}
+
+/* ---------------- IndexedDB ---------------- */
+const DB = 'yuk3d_land';
+const open = () => new Promise((ok, no) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+export async function idbGet(k) { try { const d = await open(); return await new Promise((ok, no) => { const r = d.transaction('s').objectStore('s').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); } catch (e) { return null; } }
+export async function idbSet(k, v) { try { const d = await open(); await new Promise((ok, no) => { const t = d.transaction('s', 'readwrite'); if (v === null) t.objectStore('s').delete(k); else t.objectStore('s').put(v, k); t.oncomplete = ok; t.onerror = () => no(t.error); }); return true; } catch (e) { return false; } }

@@ -53,9 +53,9 @@ export class Timber {
     const L = this.loader;
     if (L.closed) { this.release(); L.closed = false; L.held = 0; return; }
     L.group.updateMatrixWorld(true); L.gp.getWorldPosition(tA);
-    const c = [];
+    const c = []; { const b = this.trees && this.trees.near(tA.x, tA.z, tA.y); if (b) { this.trees.delimb(b); this.toast('🪵 Daraxt shoxlari sidirildi', '#7ee081', 'delimb', 2); } }
     for (const o of this.logs) {
-      if (o.state !== 'ground' && o.state !== 'trailer') continue;
+      if (o.state !== 'ground' && (o.state !== 'trailer' || this.truck.strap)) continue;
       o.mesh.getWorldPosition(tB); const y = o.mesh.rotation.y + (o.state === 'trailer' ? this.truck.trlYaw : 0);
       const ax = Math.sin(y), az = Math.cos(y), t = clamp((tA.x - tB.x) * ax + (tA.z - tB.z) * az, -LOG_L / 2 + 0.8, LOG_L / 2 - 0.8);
       const d = Math.hypot(tA.x - tB.x - ax * t, tA.z - tB.z - az * t), dy = tB.y - tA.y;
@@ -68,13 +68,14 @@ export class Timber {
     // rotator xodaga parallel buriladi
     let dyaw = wrapA(first.y - (L.yaw + L.swing + L.rot)); if (Math.abs(dyaw) > Math.PI / 2) dyaw = wrapA(dyaw + Math.PI);
     L.rot += dyaw; L.applyArm(); const hy = L.yaw + L.swing + L.rot;
-    pick.forEach((k, i) => {
+    let lop = false; pick.forEach((k, i) => {
       const o = k.o;
       if (o.state === 'trailer') { o.slot.log = null; o.slot = null; this.truck.nLogs--; }
-      L.hang.add(o.mesh); o.mesh.position.copy(HOLD[i]); o.mesh.position.z = -clamp(k.t, -2.5, 2.5) * Math.sign(Math.cos(k.y - hy) || 1); o.mesh.rotation.set(0, 0, 0); o.state = 'grab';
+      // o'rtasidan ushlanmagan xodaning og'ir uchi pastga osiladi
+      const off = -clamp(k.t, -3.2, 3.2) * Math.sign(Math.cos(k.y - hy) || 1), a = clamp(off * 0.14, -0.42, 0.42); L.hang.add(o.mesh); o.mesh.position.copy(HOLD[i]); o.mesh.position.z = off * Math.cos(a); o.mesh.position.y -= off * Math.sin(a); o.mesh.rotation.set(a, 0, 0); o.state = 'grab'; if (Math.abs(off) > 1.6) lop = true;
     });
     L.held = pick.length;
-    this.toast(`🪵 ${pick.length} ta xoda ushlandi (${(pick.length * 1.2).toFixed(1)} t)`, '#ffd27a');
+    this.toast(`🪵 ${pick.length} ta xoda ushlandi (${(pick.length * 1.2).toFixed(1)} t)${lop ? " — chetidan ushlandi, og'ir uchi osilib turibdi" : ''}`, '#ffd27a');
     this.thud();
   }
   release() {
@@ -91,8 +92,13 @@ export class Timber {
   }
   toSlot(o) {
     const tr = this.truck, s = tr.freeSlot(); if (!s) { this.toast("Tirkama to'la!", '#ffb74d', 'full', 2); return false; }
-    tr.trl.attach(o.mesh); o.mesh.position.set(s.x, s.y, s.z); o.mesh.rotation.set(0, 0, 0);
+    if (tr.strap) this.strap(false); tr.trl.attach(o.mesh); o.mesh.position.set(s.x, s.y, s.z); o.mesh.rotation.set(0, 0, 0);
     o.state = 'trailer'; o.slot = s; s.log = o; tr.nLogs++; this.thud(); return true;
+  }
+  /** Yukni bog'lash / yechish (X) */
+  strap(on = !this.truck.strap) {
+    const tr = this.truck; if (on && !tr.nLogs) { this.toast("Tirkama bo'sh — bog'laydigan yuk yo'q", '#ddd', 'strap', 1.5); return; } if (Math.abs(tr.vf) > 0.6) { this.toast("Avval to'xtang", '#ffb74d', 'stop', 1.5); return; }
+    tr.setStrap(on); this.thud(); this.toast(on ? "🔗 Yuk bog'landi — xodalar burilishda tushmaydi" : '🔓 Tasmalar yechildi', on ? '#7ee081' : '#ddd', 'strap', 0.5);
   }
   /** Lesopilkada tushirish (U) */
   unload() {
@@ -102,7 +108,7 @@ export class Timber {
       this.toast("Lesopilkadagi jigarrang doiraga kiring", '#ff8a80', 'saw', 2); return;
     }
     if (Math.abs(tr.vf) > 0.6) { this.toast("Avval to'xtang", '#ffb74d', 'stop', 1.5); return; }
-    this.unloading = true; this.unloadT = 0; this.unloadN = 0; this.toast('🪵 Tushirilmoqda...', '#ffd27a');
+    if (tr.strap) this.strap(false); this.unloading = true; this.unloadT = 0.4; this.unloadN = 0; this.toast('🪵 Tushirilmoqda...', '#ffd27a');
   }
   dropTop(vel, sold) {
     const top = this.onTruck().sort((a, b) => b.slot.y - a.slot.y || Math.abs(b.slot.x) - Math.abs(a.slot.x))[0]; if (!top) return null;
@@ -117,7 +123,7 @@ export class Timber {
     // tirkama silkinsa — ustki xoda tushadi
     if (tr.nLogs) {
       const r = tr.lastR, lat = Math.max(Math.abs(r.vf * r.yawRate) - 4.2, 0) * 0.12;
-      this.shake = Math.max(0, this.shake + dt * (Math.max(Math.abs(tr.trlRoll || 0) - 0.22, 0) * 6 + lat - 0.15));
+      this.shake = Math.max(0, this.shake + dt * (tr.strap ? 0.12 : 1) * (Math.max(Math.abs(tr.trlRoll || 0) - 0.22, 0) * 6 + lat - 0.15));
       if (this.shake > 0.7) {
         this.shake = 0; const sd = (tr.trlRoll || 0) > 0 ? -1 : 1, ty = tr.trlYaw;
         if (this.dropTop(tA.set(tr.vx + Math.cos(ty) * sd * 2.5, 1.2, tr.vz - Math.sin(ty) * sd * 2.5), false)) this.toast('⚠ Xoda tirkamadan tushib ketdi! Sekinroq!', '#ff8a80');
@@ -169,14 +175,21 @@ export class Timber {
   /** Evakuatorda: tirkamadagi xodalar uyumga qaytariladi */
   toPile() {
     for (const o of this.onTruck()) { o.slot.log = null; o.slot = null; scene.attach(o.mesh); o.state = 'fall'; o.vel.set(0, 0, 0); o.mesh.rotation.set(0, 0, 0); o.mesh.position.set(PX + (Math.random() - 0.5) * 2.5, terrainH(PX, PZ) + 4 + Math.random() * 3, PZ); }
-    this.truck.nLogs = 0; this.unloading = false;
+    this.truck.nLogs = 0; this.truck.setStrap(false); this.unloading = false;
   }
   /** To'qnashuv uchun yerdagi xodalar nuqtalari */
+  /** Texnika xodani suradi: nuqta (markazdan t masofada) nx,nz tomonga p metr; xoda buriladi ham */
+  shove(o, t, nx, nz, p) {
+    const m = o.mesh, y = m.rotation.y, ax = Math.sin(y), az = Math.cos(y);
+    m.position.x += nx * p * 0.8; m.position.z += nz * p * 0.8; m.rotation.y += (nx * az - nz * ax) * p * t * 0.09;
+    const x = m.position.x, z = m.position.z, s = Math.sin(m.rotation.y) * 3, c = Math.cos(m.rotation.y) * 3, a = terrainH(x + s, z + c), b = terrainH(x - s, z - c);
+    m.position.y = Math.max((a + b) / 2, terrainH(x, z)) + o.r;
+  }
   cols(cb) {
     for (const o of this.logs) {
       if (o.state !== 'ground') continue;
       const p = o.mesh.position, y = o.mesh.rotation.y, ax = Math.sin(y), az = Math.cos(y);
-      for (const t of [-3.6, -1.2, 1.2, 3.6]) cb(p.x + ax * t, p.z + az * t, 0.5);
+      for (const t of [-3.6, -1.2, 1.2, 3.6]) cb(p.x + ax * t, p.z + az * t, 0.5, o, t);
     }
   }
 }

@@ -74,6 +74,9 @@
   .big.green{background:#2e7d32;font-size:16px;padding:11px}
   .up{display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);margin-bottom:8px}
   .up .ic{font-size:28px}.up .t{flex:1}.up .t b{display:block;font-size:15px}.up .t span{font-size:12.5px;color:#aab6c0}
+  .up.job{padding:9px 12px;margin-bottom:6px}.up.job.on{outline:2px solid #ffc94d}
+  .vbtn.job{background:linear-gradient(180deg,#e08a1c,#b4560c)}
+  .nav{display:inline-block;font-size:17px;line-height:1;color:#ffc94d}
   .dots{color:#ffc94d;letter-spacing:2px}
   .up button{border:0;border-radius:10px;padding:9px 12px;font-weight:700;background:#2e7d32;color:#fff;cursor:pointer;min-width:110px}
   .up button:disabled{background:#455059;color:#9aa5ae;cursor:default}
@@ -137,27 +140,111 @@
   @media (orientation:portrait) and (pointer:coarse){ #rotate{display:flex} }
   @media (max-width:1380px){ .vbtn[data-v] span{display:none} .vbtn[data-v]{font-size:16px;padding:6px 10px} }
   @media (max-width:760px){ #veh .vbtn small{display:none} #veh .vbtn{padding:6px 8px} #stats{width:200px} #mini{width:170px;height:85px} }
+
+  /* ---------------- Bosh menyu ---------------- */
+  .menu{--am:#f5a70b;--ink:#0e1215;position:fixed;inset:0;z-index:20;font-family:Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif;color:#f2efe8;overflow:hidden}
+  .menu button{font-family:inherit;color:inherit;cursor:pointer;border:0;background:none}
+  .menu .shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(10,13,15,.86) 0,rgba(10,13,15,.62) 26%,rgba(10,13,15,.12) 52%,transparent 70%),linear-gradient(0deg,rgba(10,13,15,.5),transparent 26%);transition:opacity .4s,background .4s}
+  .menu.pause .shade{background:linear-gradient(90deg,rgba(10,13,15,.9),rgba(10,13,15,.66) 45%,rgba(10,13,15,.4));backdrop-filter:blur(3px)}
+  .menu::after{content:"";position:absolute;inset:0;background:var(--ink);opacity:0;transition:opacity .9s;pointer-events:none}
+  .menu.cut::after{opacity:1;transition:none}
+  .mLeft{position:absolute;left:clamp(24px,6vw,110px);top:0;bottom:0;width:min(400px,80vw);display:flex;flex-direction:column;justify-content:center;gap:clamp(18px,4vh,40px);transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .3s}
+  .mLeft h1{font-stretch:condensed;font-weight:700;line-height:.84;text-transform:uppercase;letter-spacing:-.01em}
+  .mLeft h1 span{display:block;font-size:clamp(46px,7.2vw,104px)}
+  .mLeft h1 span:last-child{font-size:clamp(33px,5.05vw,73px);color:var(--am);margin-top:.12em}
+  .menu nav{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+  .menu nav button{font-size:clamp(17px,2.5vh,23px);padding:.42em 0;letter-spacing:.01em;opacity:.78;transition:opacity .15s,transform .2s cubic-bezier(.2,.8,.2,1),color .15s;text-align:left}
+  .menu nav button:hover,.menu nav button.sel,.menu nav button:focus-visible{opacity:1;color:var(--am);transform:translateX(10px);outline:0}
+  #startBtn{background:var(--am);color:#16110a;font-weight:700;opacity:1;font-size:clamp(20px,3vh,28px);padding:.5em 1.5em .5em .9em;margin-bottom:.5em;clip-path:polygon(0 0,100% 0,calc(100% - 18px) 100%,0 100%)}
+  .menu nav #startBtn:hover,.menu nav #startBtn:focus-visible{color:#16110a;background:#ffc035}
+  #startBtn:disabled{background:rgba(255,255,255,.14);color:#cfd3d4;cursor:wait}
+  #startBtn[disabled]~button{display:none}
+  .menu:not(.pause) .onlyP{display:none}
+  #mStat{font-size:15px;opacity:.85;display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
+  #mStat b{font-weight:700}#mStat i{width:4px;height:4px;background:var(--am);border-radius:50%}
+  .mBody{position:absolute;opacity:0;pointer-events:none;transition:opacity .25s}
+  .mBody.on{opacity:1;pointer-events:auto}
+  .mBack{display:none;position:absolute;left:clamp(24px,6vw,110px);top:clamp(18px,4vh,40px);font-size:18px!important;padding:8px 14px 8px 0!important;z-index:3}
+  .mBack:hover{color:var(--am)!important}
+  .menu.sub .mBack{display:block}
+  .menu.sub .mLeft{transform:translateX(-60px);opacity:0;pointer-events:none}
+  .mBody h2{font-size:clamp(30px,5vh,48px);font-weight:700;line-height:1;margin-bottom:.45em}
+  .mBody.set,.mBody.help{left:clamp(24px,6vw,110px);top:clamp(70px,12vh,120px);bottom:24px;width:min(780px,88vw);display:flex;flex-direction:column}
+  .mBody .tabs{display:flex;gap:4px 26px;border-bottom:1px solid rgba(255,255,255,.2);flex-wrap:wrap}
+  .mBody .tabs button{font-size:18px;padding:10px 0 12px;opacity:.65;border-bottom:3px solid transparent;margin-bottom:-1px}
+  .mBody .tabs button:hover{opacity:1}.mBody .tabs button.on{opacity:1;border-color:var(--am)}
+  .mBody .tabs.v{gap:0 20px}.mBody .tabs.v button{font-size:15px;padding:6px 0 8px}
+  .rows,.hp{overflow:auto;padding:14px 12px 20px 0;scrollbar-width:thin;scrollbar-color:#666 transparent}
+  .hp{font-size:16px;line-height:1.75;color:#dcdad3}.hp h4{font-size:19px;color:#fff;margin:12px 0 4px}.hp small{display:block;font-size:14px;line-height:1.5;opacity:.8;max-width:62ch;margin-top:6px}
+  .hp kbd{display:inline-block;min-width:26px;text-align:center;padding:0 7px;border-radius:4px;background:#e9e6dd;color:#171a1c;font:700 13px/22px inherit;box-shadow:0 2px 0 #9c988c}
+  .row{display:flex;align-items:center;gap:20px;min-height:56px;font-size:17px;border-bottom:1px solid rgba(255,255,255,.08);cursor:default}
+  .row>span{flex:0 0 250px}.row small{display:block;font-size:13px;opacity:.6}
+  .row input[type=range]{flex:1;appearance:none;-webkit-appearance:none;height:26px;background:linear-gradient(var(--am),var(--am)) 0 50%/var(--p,50%) 4px no-repeat,linear-gradient(rgba(255,255,255,.25),rgba(255,255,255,.25)) 0 50%/100% 4px no-repeat;cursor:pointer}
+  .row input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:26px;background:#fff;border-radius:2px;border:0}
+  .row input[type=range]::-moz-range-thumb{width:12px;height:26px;background:#fff;border-radius:2px;border:0}
+  .row b{width:62px;text-align:right;font-variant-numeric:tabular-nums}
+  .row input[type=checkbox]{position:absolute;opacity:0}.row u{width:52px;height:28px;background:rgba(255,255,255,.2);position:relative;cursor:pointer;border-radius:3px;transition:background .15s}
+  .row u::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;background:#fff;border-radius:2px;transition:transform .15s}
+  .row input:checked+u{background:var(--am)}.row input:checked+u::after{transform:translateX(24px)}.row input:focus-visible+u{outline:2px solid #fff}
+  .seg{display:flex;flex-wrap:wrap;gap:6px;padding:9px 0}.seg button{padding:8px 15px;background:rgba(255,255,255,.12);font-size:15px;border-radius:3px}
+  .seg button:hover{background:rgba(255,255,255,.24)}.seg button.on{background:var(--am);color:#16110a;font-weight:700}
+  .menu.sub .shade{background:linear-gradient(90deg,rgba(10,13,15,.9) 0,rgba(10,13,15,.78) 45%,rgba(10,13,15,.3) 78%,transparent)}
+  .menu:has(.mBody.gar) .shade{background:linear-gradient(0deg,rgba(10,13,15,.9),rgba(10,13,15,.45) 26%,transparent 46%),linear-gradient(180deg,rgba(10,13,15,.55),transparent 30%);backdrop-filter:none}
+  .mBody.gar{inset:0;display:block}
+  .gTop{position:absolute;left:clamp(24px,6vw,110px);top:clamp(64px,11vh,110px);width:min(430px,80vw);text-shadow:0 1px 12px rgba(0,0,0,.6)}
+  .gTop small{font-size:16px;color:var(--am)}.gTop h2{margin:.12em 0 .3em;font-size:clamp(36px,7vh,66px)}.gTop p{font-size:17px;line-height:1.5;color:#e6e3da}
+  .gSpec{position:absolute;left:clamp(24px,6vw,110px);right:clamp(24px,6vw,110px);bottom:clamp(96px,14vh,130px);display:grid;grid-template-columns:repeat(4,1fr);gap:14px 40px}
+  .gSpec span{font-size:15px;opacity:.75}.gSpec b{display:block;font-size:clamp(20px,3.2vh,28px)}.gSpec em{display:block;height:4px;background:rgba(255,255,255,.22);margin-top:8px}.gSpec em i{display:block;height:100%;background:var(--am)}
+  .gNav{position:absolute;left:0;right:0;bottom:clamp(18px,3.5vh,34px);display:flex;justify-content:center;align-items:center;gap:14px}
+  .gNav button{font-size:34px;line-height:1;width:56px;height:52px;background:rgba(255,255,255,.14);border-radius:3px}.gNav button:hover{background:rgba(255,255,255,.28)}
+  .gNav .pri{width:auto;padding:0 30px;font-size:19px;font-weight:700;background:var(--am);color:#16110a}.gNav .pri:hover{background:#ffc035}
+  .mLoad{position:absolute;left:0;right:0;bottom:0}.mLoad i{display:block;height:5px;background:var(--am);width:0;animation:ld 16s cubic-bezier(.1,.7,.3,1) forwards}
+  .mLoad span{position:absolute;left:clamp(24px,6vw,110px);bottom:24px;font-size:16px;opacity:.85;max-width:min(620px,80vw)}
+  @keyframes ld{to{width:94%}}
+  .menu:not(.ready){background:radial-gradient(120% 90% at 78% 60%,#5a4526 0,#2a2a27 42%,#101416 80%)}.menu.ready .mLoad{display:none}
+  body.inmenu #veh,body.inmenu #stats,body.inmenu #pad,body.inmenu #top,body.inmenu #helpBtn,body.inmenu #help,body.inmenu #mini,body.inmenu #center,body.inmenu #touch{display:none!important}
+  body.nopad #pad,body.cabv #pad{display:none}
+  #garage,#jobs{z-index:30;font-family:Bahnschrift,"Segoe UI",system-ui,sans-serif}
+  @media (max-height:520px){.mLeft{gap:10px}.menu nav button{padding:.22em 0;font-size:15px}#startBtn{font-size:18px}.mLeft h1 span{font-size:38px}.mLeft h1 span:last-child{font-size:27px}.gTop p{display:none}.row{min-height:42px;font-size:14px}.row>span{flex-basis:170px}}
+  @media (max-width:640px){.gSpec{grid-template-columns:repeat(2,1fr)}.row{flex-wrap:wrap;gap:4px 14px;padding:8px 0}.row>span{flex:1 0 100%}}
+  @media (prefers-reduced-motion:reduce){.menu *{transition:none!important}}
 </style>
 <script type="importmap">
 { "imports": {
   "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
   "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
-  "./js/core.js": "./js/core.js?v=34",
-  "./js/world.js": "./js/world.js?v=34",
-  "./js/fx.js": "./js/fx.js?v=34",
-  "./js/cockpit.js": "./js/cockpit.js?v=34",
-  "./js/vehicles.js": "./js/vehicles.js?v=34",
-  "./js/vehicles2.js": "./js/vehicles2.js?v=34",
-  "./js/timber.js": "./js/timber.js?v=34",
-  "./js/site.js": "./js/site.js?v=34",
-  "./js/crusher.js": "./js/crusher.js?v=34",
-  "./js/vehicles3.js": "./js/vehicles3.js?v=34",
-  "./js/scenery.js": "./js/scenery.js?v=34",
-  "./js/water.js": "./js/water.js?v=34"
+  "./js/core.js": "./js/core.js?v=44",
+  "./js/land.js": "./js/land.js?v=44",
+  "./js/town.js": "./js/town.js?v=44",
+  "./js/roads.js": "./js/roads.js?v=44",
+  "./js/world.js": "./js/world.js?v=44",
+  "./js/fx.js": "./js/fx.js?v=44",
+  "./js/cockpit.js": "./js/cockpit.js?v=44",
+  "./js/vehicles.js": "./js/vehicles.js?v=44",
+  "./js/vehicles2.js": "./js/vehicles2.js?v=44",
+  "./js/timber.js": "./js/timber.js?v=44",
+  "./js/site.js": "./js/site.js?v=44",
+  "./js/crusher.js": "./js/crusher.js?v=44",
+  "./js/vehicles3.js": "./js/vehicles3.js?v=44",
+  "./js/scenery.js": "./js/scenery.js?v=44",
+  "./js/water.js": "./js/water.js?v=44",
+  "./js/nature.js": "./js/nature.js?v=44",
+  "./js/parts.js": "./js/parts.js?v=44",
+  "./js/vehicles4.js": "./js/vehicles4.js?v=44",
+  "./js/vehicles5.js": "./js/vehicles5.js?v=44",
+  "./js/farm.js": "./js/farm.js?v=44",
+  "./js/tex.js": "./js/tex.js?v=44",
+  "./js/pipes.js": "./js/pipes.js?v=44",
+  "./js/audio.js": "./js/audio.js?v=44",
+  "./js/menu.js": "./js/menu.js?v=44",
+  "./js/post.js": "./js/post.js?v=44",
+  "./js/weather.js": "./js/weather.js?v=44",
+  "./js/settings.js": "./js/settings.js?v=44",
+  "./js/cabin.js": "./js/cabin.js?v=44"
 } }
 </script>
 </head>
-<body>
+<body class="inmenu">
 <canvas id="c"></canvas>
 
 <div id="top" class="panel"><span id="clock"></span><span id="money">0 so'm</span><span id="mission"></span></div>
@@ -173,9 +260,12 @@
   <button class="vbtn" data-v="7" title="Traktor (8)">🌾<span> Traktor</span><small>8</small></button>
   <button class="vbtn" data-v="8" title="Avtopogruzchik (9)">📦<span> Pogruzchik</span><small>9</small></button>
   <button class="vbtn" data-v="9" title="Sharnirli samosval (0)">🚚<span> Samosval</span><small>0</small></button>
+  <button class="vbtn" data-v="10" title="Karyer samosvali (−)">⛏️<span> Karyer</span><small>−</small></button>
+  <button class="vbtn" data-v="11" title="Katok (=)">🛞<span> Katok</span><small>=</small></button>
   <button class="vbtn" id="camBtn" title="Kamera (V)">🎥</button>
   <button class="vbtn" id="garBtn" title="Garaj va sozlamalar (G)">🔧</button>
   <button class="vbtn" id="sndBtn" title="Ovoz (M)">🔊</button>
+  <button class="vbtn job" id="jobBtn" title="Ishlar ro'yxati (L)">📋<span> Ishlar</span></button>
   <button class="vbtn" id="mapBtn" title="Xarita (B)">🗺️</button>
   <button class="vbtn" id="fsBtn" title="To'liq ekran">⛶</button>
 </div>
@@ -189,12 +279,20 @@
 <div id="touch"><div id="joy"><div id="knob"></div></div></div>
 <div id="pad"></div>
 
+<div id="jobs" class="modal hide">
+  <div class="card">
+    <h2>📋 Ishlar — yo'l ochish va qurilish</h2>
+    <div id="joblist"></div>
+    <button class="big" id="jobClose">Yopish</button>
+  </div>
+</div>
+
 <div id="garage" class="modal hide">
   <div class="card">
     <h2>🔧 Garaj — yaxshilashlar</h2>
     <div id="ups"></div>
     <h3>⚙️ Grafika sifati</h3>
-    <div id="qsel"><button data-q="low">Past</button><button data-q="mid">O'rta</button><button data-q="high">Yuqori</button></div>
+    <div id="qsel"><button data-q="low">Past</button><button data-q="mid">O'rta</button><button data-q="high">Yuqori</button><button data-q="ultra">Ultra</button></div>
     <p style="font-size:12.5px;margin-top:6px">Telefon qizib ketsa yoki sekin ishlasa — "Past"ni tanlang.</p>
     <button class="big alt" id="dayBtn"></button>
     <button class="big" id="garClose">Yopish</button>
@@ -202,27 +300,25 @@
   </div>
 </div>
 
-<div id="intro" class="modal">
-  <div class="card">
-    <h1>🚛 YUK TASHUVCHI 3D</h1>
-    <p>Karyerda <b>ekskavator</b> bilan qum qazing, <b>kran</b> bilan tosh bloklarni ko'taring va hammasini <b>Kamaz</b>ga orting. Keyin Kamazni o'zingiz haydab, <b>yomg'irli sirpanchiq yo'l</b>, <b>chuqurlar</b> va <b>botqoqlik</b>dan o'tkazib omborga yetkazing.</p>
-    <ul>
-      <li>⭐ Har bir reys yulduzlar bilan baholanadi: tez va yuk to'kmasdan yetkazing</li><li>⚡ Shoshilinch buyurtmalar — muddatida bajarsangiz katta mukofot</li><li>O'nta texnikani o'zingiz boshqarasiz: <b>1</b> Kamaz, <b>2</b> Ekskavator, <b>3</b> Kran, <b>4</b> Buldozer, <b>5</b> Lesovoz, <b>6</b> Yog'och krani, <b>7</b> Frontal yuklagich, <b>8</b> Traktor, <b>9</b> Avtopogruzchik, <b>0</b> Sharnirli samosval</li>
-      <li>🪵 O'rmonda yog'och krani changak bilan xodalarni lesovozga ortadi — lesopilkaga eltib soting</li>
-      <li>🏗️ <b>Qurilish maydoni</b>: tuproqni surib yo'l, tekis maydon, platforma quring, kotlovan qazing — nivelir nuqtalari yashil bo'lsa, buyurtma tayyor</li>
-      <li>🌲 Buldozer daraxtlarni yiqitadi (xoda bo'ladi), xarsangtoshlarni suradi</li>
-      <li>🌉 Maydonni soy kesib o'tadi: tuproq surib yoki Kamazda olib kelib to'ldiring — kechuv quring. Chuqur suvga kirgan texnika botib qoladi!</li>
-      <li>⚙️ <b>Tosh maydalagich</b>: xarsangni buldozer bilan orqa ta'minlagichga itaring yoki ekskavator cho'michida bunkerga tashlang — shag'al konveyerdan Kamaz kuzoviga tushadi</li>
-      <li>🌾 <b>Dala</b>: do'ngliklarni otval bilan kesib yo'l oching — kesilgan joyda o't o'rniga tuproq ochiladi</li>
-      <li>🚧 Buldozer otval bilan qumni surib to'playdi · ⛓ <b>K</b> — botib qolgan texnikani tros bilan tortib olish</li>
-      <li>Qum uyumi qazilgan sari kamayadi, to'kilgan joyda o'sadi</li>
-      <li>Tez haydasangiz yoki qattiq silkinsa, yuk to'kiladi</li>
-      <li>Botqoqda to'xtab qolsangiz, mashina botib qoladi — boshqa texnika bilan tortib chiqaring</li>
-      <li><b>V</b> yoki 🎥 — kabina ichidan ko'rinish</li>
-    </ul>
-    <button class="big" id="startBtn" disabled>Yuklanmoqda…</button>
-    <button class="big green hide" id="installBtn">📲 Telefonga / kompyuterga o'rnatish</button>
+<div id="intro" class="menu">
+  <div class="shade"></div>
+  <div class="mLeft">
+    <h1><span>Yuk</span><span>tashuvchi</span></h1>
+    <nav>
+      <button id="startBtn" disabled>Yuklanmoqda…</button>
+      <button data-m="jobs" class="onlyP">Ishlar ro'yxati</button>
+      <button data-m="gar">Texnikalar</button>
+      <button data-m="prog">Garaj va yutuqlar</button>
+      <button data-m="set">Sozlamalar</button>
+      <button data-m="help">Boshqaruv</button>
+      <button id="installBtn" class="hide">Kompyuterga o'rnatish</button>
+      <button data-m="home" class="onlyP">Bosh menyu</button>
+    </nav>
+    <div id="mStat"></div>
   </div>
+  <button class="mBack" data-m="back">‹ Orqaga</button>
+  <div id="mBody" class="mBody"></div>
+  <div class="mLoad"><i></i><span id="mTip"></span></div>
 </div>
 
 <div id="rotate"><div>📱</div>Telefonni yotqizib (gorizontal) ushlang</div>
@@ -230,6 +326,8 @@
 <script>
 /* Himoya: eski kesh yoki xato sabab o'yin ochilmasa — yangilash oynasi */
 (function () {
+  var tips = ["Kabina ichidan boshqarish uchun V ni bosing, sichqoncha bilan atrofga qarang", "Qishda buldozer otvalini Q yoki E bilan bursangiz, qor yo'l chetiga oqadi", "Nam tuproq tikroq turadi, suvga to'yingan loy esa oqib ketadi", "Kran strelasi qancha uzoq bo'lsa, shuncha kam yuk ko'taradi", "Botib qolsangiz, boshqa texnikaga o'tib K bilan tros ulang"];
+  document.getElementById('mTip').textContent = tips[Math.random() * tips.length | 0];
   var shown = false;
   function fix(why) {
     if (shown) return; shown = true;
@@ -247,11 +345,11 @@
   window.__yukFix = fix;
   addEventListener('error', function (e) { if (!window.__yukOK) fix(e.message || 'xato'); });
   addEventListener('unhandledrejection', function (e) { if (!window.__yukOK) fix(String(e.reason || 'xato')); });
-  setTimeout(function () { var b = document.getElementById('startBtn'); if (b && b.disabled) fix('yuklanmadi'); }, 25000);
-  function chk(n) { setTimeout(function () { if (window.__yukOK) return; if (document.visibilityState !== 'visible') return chk(n); fix('kadr chizilmadi'); }, n); }
+  setTimeout(function () { var b = document.getElementById('startBtn'); if (b && b.disabled) fix('yuklanmadi'); }, 60000);
+  function chk(n) { var k = 0; (function f() { if (++k < 240 && !window.__yukOK) requestAnimationFrame(f); })(); setTimeout(function t() { if (window.__yukOK) return; if (k < 60) return setTimeout(t, n); fix('kadr chizilmadi'); }, n); }
   document.addEventListener('click', function (e) { if (e.target && e.target.id === 'startBtn') chk(6000); });
 })();
 </script>
-<script type="module" src="js/main.js?v=34"></script>
+<script type="module" src="js/main.js?v=44"></script>
 </body>
 </html>

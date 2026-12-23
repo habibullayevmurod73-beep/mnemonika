@@ -1,8 +1,9 @@
 /* Mobil tosh maydalagich (jag'li drobilka) + konveyer:
    buldozer xarsangni bunker orqasidagi ta'minlagichga itaradi yoki ekskavator cho'michda olib bunkerga tashlaydi →
    tosh maydalanadi → shag'al konveyerdan tushadi: tagida Kamaz tursa — kuzovga, aks holda — yerga uyum bo'ladi */
-import { THREE, scene, clamp, lerp, MAT, T, box, rbox, cyl } from './core.js';
+import { THREE, scene, clamp, lerp, MAT, T, box, rbox, cyl, TX, surf } from './core.js';
 import { SITE, terrainH, fieldAt } from './world.js';
+import { LOAD_MAT } from './land.js';
 import { emit, puff, COL } from './fx.js';
 
 const tA = new THREE.Vector3(), tB = new THREE.Vector3();
@@ -13,9 +14,9 @@ const C0 = new THREE.Vector3(0.9, 1.0, 0), C1 = new THREE.Vector3(10.2, 4.3, 0);
 export class Crusher {
   constructor({ site, kamaz, exc, state, onCrush, onGravel, thud, toast }) {
     Object.assign(this, { site, kamaz, exc, state, onCrush, onGravel, thud, toast });
-    this.y = SITE.L; this.queue = []; this.out = 0; this.held = null; this.spawnT = 20; this.beltT = 0; this.shake = 0;
+    this.y = SITE.L; this.queue = []; this.out = 0; this.spawnT = 20; this.beltT = 0; this.shake = 0;
     const g = this.group = new THREE.Group(); g.position.set(CRUSH.x, this.y, CRUSH.z); scene.add(g);
-    const red = new THREE.MeshStandardMaterial({ color: 0xb8321f, roughness: 0.5, metalness: 0.3, map: T.grime });
+    const red = surf(new THREE.MeshStandardMaterial({ color: 0xb8321f, roughness: 0.5, metalness: 0.3 }), { mode: 'paint', m: 1.6, k: 0.5, dirt: 1.2 });
     const redD = red.clone(); redD.side = THREE.DoubleSide;
     // gusenitsali shassi
     for (const sz of [-1.12, 1.12]) {
@@ -50,7 +51,7 @@ export class Crusher {
     // konveyer
     const L = C0.distanceTo(C1), a = Math.atan2(C1.y - C0.y, C1.x - C0.x);
     const cv = this.conv = new THREE.Group(); cv.position.copy(C0).lerp(C1, 0.5); cv.rotation.z = a; g.add(cv);
-    const beltM = MAT.rubber.clone(); beltM.map = null; beltM.color.set(0x222222); this.beltM = beltM;
+    const beltM = MAT.rubber.clone(); beltM.map = null; beltM.color.set(0xffffff); this.beltM = beltM;
     box(cv, [L, 0.07, 0.82], [0, 0.05, 0], beltM);
     for (const s of [-1, 1]) box(cv, [L, 0.26, 0.06], [0, 0, s * 0.46], MAT.steelDark);
     for (let i = 0; i < 9; i++) box(cv, [0.08, 0.32, 0.95], [-L / 2 + 0.5 + i * (L - 1) / 8, -0.12, 0], MAT.steel, false);
@@ -100,32 +101,10 @@ export class Crusher {
     for (const o of site.rocks) if (!o.busy && this.inFeed(o.x, o.z)) { this.crush(o); this.toast('⚙️ Xarsang bunkerga tushdi — maydalanmoqda', '#ffd27a', 'feed', 2); break; }
     // xarsang maydalagich kuzoviga kirib qolmasin
     for (const o of site.rocks) {
-      if (o.busy) continue; const lx = o.x - CRUSH.x, lz = o.z - CRUSH.z;
+      if (o.y > this.y + 2.2) continue; if (o.busy) continue; const lx = o.x - CRUSH.x, lz = o.z - CRUSH.z;
       if (lx > BODY.x0 - o.r && lx < BODY.x1 + o.r && Math.abs(lz) < BODY.hw + o.r) {
         const px = clamp(lx, BODY.x0, BODY.x1), pz = clamp(lz, -BODY.hw, BODY.hw), dx = lx - px, dz = lz - pz, d = Math.hypot(dx, dz) || 1e-3;
-        if (d < o.r) { o.x += dx / d * (o.r - d); o.z += dz / d * (o.r - d); site.placeRock(o); }
-      }
-    }
-    // ekskavator: cho'mich bilan xarsangni ilib olish / qo'yib yuborish
-    const e = this.exc;
-    if (!this.held) {
-      if (e === active && e.load < 0.05 && e.dBucket > 0.002) {
-        e.tip.getWorldPosition(tA);
-        for (const o of site.rocks) {
-          if (o.busy) continue;
-          if (Math.hypot(tA.x - o.x, tA.z - o.z) < o.r + 0.9 && Math.abs(tA.y - o.m.position.y) < o.r + 0.9) {
-            this.held = o; o.busy = true; this.grabA = e.bucketA; this.toast("🪨 Xarsang cho'michda — bunker ustiga olib borib, cho'michni oching", '#ffd27a', 'grab', 3); break;
-          }
-        }
-      }
-    } else {
-      const o = this.held; e.content.getWorldPosition(tA);
-      o.m.position.lerp(tB.set(tA.x, tA.y + o.r * 0.35, tA.z), 1 - Math.exp(-18 * dt)); o.x = o.m.position.x; o.z = o.m.position.z;
-      this.grabA = Math.max(this.grabA, e.bucketA);
-      if (e.bucketA < this.grabA - 0.5 || e !== active) {
-        this.held = null;
-        if (this.overHopper(o.m.position)) { o.busy = false; this.crush(o); this.thud(); }
-        else { o.busy = false; site.placeRock(o); this.thud(); puff(o.x, o.m.position.y, o.z, 0, 0.6, 0, COL.dust, 2.2, -0.02); }
+        if (d < o.r) { o.x += dx / d * (o.r - d); o.z += dz / d * (o.r - d); o.vx = o.vz = 0; site.placeRock(o); }
       }
     }
     // maydalash navbati: tosh bunkerga sirg'alib tushadi, so'ng shag'alga aylanadi
@@ -159,10 +138,11 @@ export class Crusher {
       let kill = -1e9, over = dv;
       if (inBed) {
         const cx = clamp(lp.x, -1.0, 1.0), cz = clamp(lp.z, 0.3, 4.1);
+        if (kz.sand < 0.3) { kz.setMat(2); kz.bedF.mesh.material = LOAD_MAT[2]; }
         over = kz.addSandLocal(cx, cz, dv); kill = kz.bed.localToWorld(tB.set(cx, 0.16 + kz.bedF.sample(cx, cz), cz)).y;
         this.onGravel(dv - over, true);
       }
-      if (over > 0.0005) { const f = fieldAt(H.x, H.z); if (f) f.add(H.x, H.z, over, 0.8); if (!inBed) this.onGravel(over, false); }
+      if (over > 0.0005) { const f = fieldAt(H.x, H.z); if (f) f.add(H.x, H.z, over, 0.8, 2); if (!inBed) this.onGravel(over, false); }
       const n = 2 + Math.floor(dv * 60);
       for (let i = 0; i < n; i++) emit(H.x + (Math.random() - 0.5) * 0.5, H.y, H.z + (Math.random() - 0.5) * 0.5, 0.6 + Math.random() * 0.4, -0.5 - Math.random(), (Math.random() - 0.5) * 0.4, COL.stone, 2.2, 1, kill);
       if (Math.random() < dt * 4) puff(H.x + 0.6, H.y - 2.5, H.z, 0, 0.4, 0, COL.dust, 2, -0.01);

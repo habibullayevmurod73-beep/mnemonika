@@ -13,6 +13,7 @@ export const IM = {
   red: new THREE.MeshStandardMaterial({ color: 0xb01a14, roughness: 0.4 })
 };
 
+for (const k in IM) IM[k].userData.noSnow = true;
 /* ---------- Asbob shkalasi teksturasi ---------- */
 const dialCache = {};
 function dialTex(kind) {
@@ -110,7 +111,7 @@ export function freeze(parent) {
   parent.updateMatrix();
   const buckets = new Map();
   for (const ch of [...parent.children]) {
-    if (!ch.isMesh || ch.children.length || ch.userData.keep || ch.isInstancedMesh || ch.isSkinnedMesh) continue;
+    if (!ch.isMesh || ch.children.length || ch.userData.keep || ch.material === MAT.mirror || ch.isInstancedMesh || ch.isSkinnedMesh) continue;
     const key = ch.material.uuid + (ch.castShadow ? 'c' : 'n');
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(ch);

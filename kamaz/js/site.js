@@ -1,8 +1,8 @@
 /* Qurilish maydoni: tekislash / yo'l / platforma / kotlovan buyurtmalari (GPS nivelir nuqtalari),
    suriladigan xarsangtoshlar, buldozer bilan daraxt yiqitish */
 import { THREE, scene, clamp, lerp, MAT } from './core.js';
-import { SITE, DALA, inDala, siteF, terrainH, treeCols, fellTree, STREAM, streamZ, waterDepth } from './world.js';
-import { puff, emit, COL } from './fx.js';
+import { SITE, DALA, inDala, terrainH, treeCols, STREAM, streamZ, waterDepth } from './world.js';
+import { Rocks } from './nature.js';
 
 const tA = new THREE.Vector3();
 const KINDS = [
@@ -17,29 +17,22 @@ const KINDS = [
 export const NEED = 0.85, TOL = 0.3;
 
 export class Site {
-  constructor({ state, toast, showCard, chime, thud, onTreeLog }) {
-    Object.assign(this, { state, toast, showCard, chime, thud, onTreeLog });
-    this.job = null; this.nextT = 1; this.score = 0; this.falling = []; this.push = new Map();
+  constructor({ state, toast, showCard, chime, thud }) {
+    Object.assign(this, { state, toast, showCard, chime, thud });
+    this.job = null; this.nextT = 1; this.score = 0;
     // nivelir nuqtalari
     this.pts = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 0.38, vertexColors: true, depthWrite: false, transparent: true, opacity: 0.95 }));
     this.pts.frustumCulled = false; this.pts.renderOrder = 3; scene.add(this.pts);
     this.frame = new THREE.Group(); scene.add(this.frame);
     // xarsangtoshlar
-    this.rocks = [];
-    const rg = new THREE.IcosahedronGeometry(1, 1), p = rg.attributes.position;
-    for (let i = 0; i < p.count; i++) { const k = 0.8 + 0.3 * Math.sin(p.getX(i) * 4.1 + p.getY(i) * 3.3) * Math.cos(p.getZ(i) * 3.7); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.8, p.getZ(i) * k); }
-    rg.computeVertexNormals();
-    this.rg = rg;
+    this.R = new Rocks(); this.rocks = this.R.list;
     for (const [dx, dz] of [[-8, 6], [10, -4], [-26, -4], [26, -6], [-12, 28], [-26, 30], [-28, -26], [2, -26], [-20, -16]]) this.addRock(SITE.x + dx, SITE.z + dz);
     for (const [dx, dz] of [[-18, 8], [12, -12], [22, 14], [-4, -17], [-24, -10]]) this.addRock(DALA.x + dx, DALA.z + dz);
     this.dalaT = 0;
   }
-  addRock(x, z) {
-    const r = 0.7 + Math.random() * 0.55, m = new THREE.Mesh(this.rg, MAT.stone); m.scale.setScalar(r); m.castShadow = m.receiveShadow = true; m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
-    const o = { m, x, z, r }; scene.add(m); this.rocks.push(o); this.placeRock(o); return o;
-  }
-  rocksIn(j) { return this.rocks.filter(o => Math.abs(o.x - j.x) < j.w / 2 && Math.abs(o.z - j.z) < j.d / 2).length; }
-  placeRock(o) { o.m.position.set(o.x, terrainH(o.x, o.z) + o.r * 0.55, o.z); }
+  addRock(x, z) { return this.R.add(x, z, 0.55 + Math.random() * 0.45); }
+  rocksIn(j) { return this.rocks.filter(o => !o.busy && o.r > 0.45 && !o.kind && Math.abs(o.x - j.x) < j.w / 2 && Math.abs(o.z - j.z) < j.d / 2).length; }
+  placeRock(o) { this.R.place(o); }
   inSite(x, z, m = 0) { return Math.abs(x - SITE.x) < SITE.w / 2 + m && Math.abs(z - SITE.z) < SITE.w / 2 + m; }
   /** Dalada egri yo'l: shimoliy chetdan (katta yo'l tomondan) janubiy chetga, nishab — uchlari orasida tekis */
   trailJob(K) {
@@ -124,19 +117,8 @@ export class Site {
     });
     pa.needsUpdate = ca.needsUpdate = true; this.score = ok / j.cells.length;
   }
-  /** daraxt yiqilishi: oldinga qarab, og'irlik kuchi bilan tezlashib */
-  fell(col, v) {
-    const r = fellTree(col); if (!r) return;
-    const yaw = Math.atan2(col.x - v.x, col.z - v.z), piv = new THREE.Group(); piv.position.copy(r.g.position); piv.rotation.order = 'YXZ'; piv.rotation.y = yaw; scene.add(piv);
-    r.g.position.set(0, 0, 0); r.g.rotation.y -= yaw; piv.add(r.g);
-    this.falling.push({ piv, a: 0, w: 0.15, x: col.x, z: col.z, yaw, s: r.s });
-    this.toast('🌲 Daraxt yiqilmoqda!', '#ffd27a', 'fell', 1);
-  }
-  update(dt, vehicles, active, dozer, exc) {
+  update(dt, active) {
     this.near = this.inSite(active.x, active.z, 25); this.nearD = inDala(active.x, active.z, 25);
-    // dalada: ostidagi tuproq surilgan daraxt o'z-o'zidan qulaydi
-    this.dalaT += dt;
-    if (this.dalaT > 0.4) { this.dalaT = 0; for (const c of treeCols) if (c.tree && c.tree.dala && !c.tree.felled && Math.abs(terrainH(c.x, c.z) - c.tree.y - 0.15) > 0.4) { this.fell(c, active); break; } }
     // buyurtma
     if (!this.job) { this.nextT -= dt; if (this.nextT <= 0) this.newJob(); }
     else {
@@ -146,50 +128,6 @@ export class Site {
         this.showCard(`<h3>✅ ${j.ic} ${j.name} tayyor!</h3><div>${j.k === 'clear' ? 'Maydon xarsanglardan tozalandi' : `Aniqlik: <b>${Math.round(this.score * 100)}%</b> (±${TOL * 100} sm)`}${j.k === 'ford' ? "<br>Endi texnika soydan bemalol o'tadi" : ''}</div><div class="tot">+${j.pay.toLocaleString('ru-RU')} so'm</div>`, 6);
         this.chime(); this.job = null; this.nextT = 6; this.frame.clear(); this.pts.geometry.dispose(); this.pts.geometry = new THREE.BufferGeometry();
       }
-    }
-    // xarsangtoshlar: texnika tegsa suriladi (og'ir — sekin)
-    for (const o of this.rocks) {
-      if (o.busy) continue;
-      for (const v of vehicles) {
-        if (Math.abs(v.x - o.x) > 8 || Math.abs(v.z - o.z) > 8) continue;
-        const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
-        for (const c of v.circles) {
-          const cx = v.x + fx * c.z, cz = v.z + fz * c.z, dx = o.x - cx, dz = o.z - cz, d = Math.hypot(dx, dz), rr = c.r + o.r * 0.85;
-          if (d < rr && d > 1e-4) {
-            const p = rr - d, nx = dx / d, nz = dz / d, k = clamp((v.pull || 18) / 80, 0.25, 0.9);
-            o.x += nx * p * k; o.z += nz * p * k; v.x -= nx * p * (1 - k); v.z -= nz * p * (1 - k);
-            o.m.rotation.x += nz * p * k / o.r; o.m.rotation.z -= nx * p * k / o.r;
-            if (Math.random() < 0.3) puff(o.x, o.m.position.y - o.r * 0.4, o.z, (Math.random() - 0.5), 0.5, (Math.random() - 0.5), COL.dust, 1.4, -0.02);
-          }
-        }
-      }
-      this.placeRock(o);
-    }
-    // buldozer / ekskavator daraxtni itarsa — yiqiladi
-    for (const v of [dozer, exc]) {
-      if (v !== active || !v.inp || v.inp.y < 0.3) continue;   // gaz bosilib, daraxtga tiralib turibdi
-      const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), c = v.circles[v.circles.length - 1], cx = v.x + fx * c.z, cz = v.z + fz * c.z;
-      for (const t of treeCols) {
-        if (!t.tree || Math.abs(t.x - cx) > 4 || Math.abs(t.z - cz) > 4) continue;
-        if (Math.hypot(t.x - cx, t.z - cz) < c.r + t.r + 0.25 && ((t.x - v.x) * fx + (t.z - v.z) * fz) > 0) {
-          const k = (this.push.get(t) || 0) + dt * (v === dozer ? 1 : 0.5); this.push.set(t, k);
-          if (k > 0.2 && Math.random() < 0.3) emit(t.x, t.tree.y + 4 * t.tree.s, t.z, (Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2, [0.25, 0.45, 0.2], 1.5, 1);
-          if (k > 0.9) { this.push.delete(t); this.fell(t, v); break; }
-        }
-      }
-    }
-    for (let i = this.falling.length - 1; i >= 0; i--) {
-      const f = this.falling[i]; f.w += dt * 2.4 * Math.cos(f.a) + dt * 0.2; f.a += f.w * dt;
-      if (f.a >= Math.PI / 2 - 0.08) {
-        f.a = Math.PI / 2 - 0.08; this.thud();
-        const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw), L = 5 * f.s;
-        for (let k = 0; k < 14; k++) puff(f.x + fx * L * Math.random() * 1.6, terrainH(f.x, f.z) + 0.3, f.z + fz * L * Math.random() * 1.6, (Math.random() - 0.5) * 3, 0.5 + Math.random(), (Math.random() - 0.5) * 3, COL.dust, 2, -0.02);
-        scene.remove(f.piv); this.falling.splice(i, 1);
-        this.onTreeLog(f.x + fx * 5.2, f.z + fz * 5.2, f.yaw);
-        this.toast("🪵 Daraxt yiqildi — xodani yog'och krani bilan yig'ib, sotish mumkin", '#7ee081', 'felled', 4);
-        continue;
-      }
-      f.piv.rotation.x = f.a;
     }
   }
   hud(v) {
