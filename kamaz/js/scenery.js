@@ -1,4 +1,5 @@
 /* Manzara: uzoq qorli tog'lar, sharshara, soy qirg'oqlari (tosh, qamish, ko'pik), gulzor o'tloqlar, qurilish maydoni jihozlari */
+import { rockGeo } from './rock.js';
 import { THREE, G, Q, MAT, T, scene, clamp, lerp, smooth, rnd, box, rbox, cyl, TX, surf } from './core.js';
 import { SITE, FARM, DALA, STREAM, streamZ, groundH, terrainH, padMasks, roadZ, inStream, buildingCols, fbm2, WATER_Y, ROAD_HW } from './world.js';
 import { emit, puff, COL } from './fx.js';
@@ -55,7 +56,7 @@ function buildWaterfall(x0, zTop, zBot, w0, w1) {
   // qoyalar va toshlar sharshara yonida
   const stones = [];
   for (let i = 0; i < 60; i++) { const t = rnd(), z = lerp(zTop, zBot, t), sd = rnd() < 0.5 ? -1 : 1, x = x0 + sd * (lerp(w0, w1, t) / 2 + 0.5 + rnd() * 4); const s = 0.6 + rnd() * 2.2; stones.push({ x, y: groundH(x, z) + s * 0.2, z, s, sy: s * (0.5 + rnd() * 0.5), rx: rnd() * 3, ry: rnd() * 3 }); }
-  inst(new THREE.DodecahedronGeometry(1, 0), MAT.stone, stones, true);
+  inst(rockGeo(51, 6), MAT.stone, stones, true);
   const bx = x0 + Math.sin(5) * 1.2;
   falls.push({ tex, bx, bz: zBot, by: Math.max(groundH(bx, zBot), WATER_Y), w: w1, t: 0 });
 }
@@ -90,7 +91,7 @@ function dressStream() {
     const s = 0.25 + rg() * 0.6; stones.push({ x, y: terrainH(x, z) + s * 0.15, z, s, sy: s * (0.55 + rg() * 0.4), rx: rg() * 3, ry: rg() * 3, c: new THREE.Color().setHSL(0.08, 0.08, 0.45 + rg() * 0.25) });
   }
   for (let i = 0; i < 160; i++) { const x = SITE.x - L / 2 + rg() * L, sd = rg() < 0.5 ? -1 : 1, z = streamZ(x) + sd * (STREAM.hw + rg() * 1.2); const s = 0.1 + rg() * 0.16; pebbles.push({ x, y: terrainH(x, z) + 0.02, z, s, sy: s * 0.5, ry: rg() * 3 }); }
-  inst(new THREE.DodecahedronGeometry(1, 0), MAT.stone, stones, true);
+  inst(rockGeo(51, 6), MAT.stone, stones, true);
   inst(new THREE.IcosahedronGeometry(1, 0), MAT.stone, pebbles);
   // qamishlar: o'zan bo'ylab, qurilish maydonidan tashqarida (yuqori va pastki oqim) va botqoqda
   const reedGeo = new THREE.ConeGeometry(0.05, 1, 4, 1); reedGeo.translate(0, 0.5, 0);

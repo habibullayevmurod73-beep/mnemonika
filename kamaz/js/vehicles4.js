@@ -116,7 +116,7 @@ export class MiningTruck extends Vehicle {
     this.lastR = driveWheeled(this, dt, inp, { kw: 390, vmax: 17, drive: 0.66, m0: 30, mass: 30 + load, wb: 4.4, tire: 2.6, mudLoad: 0.5 + 0.5 * load / cap, loadRatio: 0.2 + 0.7 * load / cap, canDrive: this.fuel > 0 });
     if (inp && inp.y) this.fuel = Math.max(0, this.fuel - Math.abs(inp.y) * dt * (0.25 + 0.012 * load));
     this.place(dt); this.tipBed(dt, inp, 0.26, 0.42, 0.95);
-    this.pivot.rotation.x = -this.bedA;
+    this.pivot.rotation.x = -this.bedA - this.bedB(dt);
     if (this.thr > 0.2 && Math.random() < 0.4 + this.thr * 0.4) { this.exhaust.getWorldPosition(tA); puff(tA.x, tA.y, tA.z, (Math.random() - 0.5) * 0.4, 1.6 + Math.random(), (Math.random() - 0.5) * 0.4, this.thr > 0.8 ? COL.smoke : [0.3, 0.3, 0.3], 2, -0.05); }
   }
   updateVisual() { this.bedF.update(); for (const h of this.hyds) h.update(); runWipers(this.wipers, this.wst, this._dt || 1 / 60, 2.2); }

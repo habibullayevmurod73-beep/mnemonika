@@ -17,6 +17,7 @@ export async function loadTextures(size, aniso) {
   AN = aniso; const jobs = [], I = {};
   for (const n of [...LAYERS, ...SURF]) for (const s of n === 'wear' ? ['c', 'n'] : ['c', 'n', 'm']) jobs.push(img(n + '_' + s, size).then(i => { I[n + '_' + s] = i; }));
   for (const n of LEAF) for (const s of ['c', 'n']) jobs.push(img(n + '_' + s, Math.max(512, size), s === 'c').then(i => { I[n + '_' + s] = i; }));
+  for (const n of ['sky_day', 'sky_over', 'sky_set', 'sky_night']) jobs.push(img(n, 4096).then(i => { I[n] = i; }));
   await Promise.all(jobs);
   const N = size, px = N * N * 4, A = new Uint8Array(px * LAYERS.length), B = new Uint8Array(px * LAYERS.length), cv = document.createElement('canvas'); cv.width = cv.height = N; const c = cv.getContext('2d', { willReadFrequently: true });
   const get = i => { c.drawImage(i, 0, 0, N, N); return c.getImageData(0, 0, N, N).data; };
@@ -24,6 +25,7 @@ export async function loadTextures(size, aniso) {
   const arr = (d, s) => { const t = new THREE.DataArrayTexture(d, N, N, LAYERS.length); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; if (s) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = AN; t.needsUpdate = true; return t; };
   TX.layA = arr(A, true); TX.layB = arr(B, false);
   for (const k in I) TX[k] = tex(I[k], k.endsWith('_c') && k !== 'wear_c');
+  for (const n of ['sky_day', 'sky_over', 'sky_set', 'sky_night']) { const t = TX[n]; t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.anisotropy = 1; }
   for (const n of LEAF) for (const s of ['c', 'n']) { const t = TX[n + '_' + s]; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; }
 }
 /* rang o'rtachasi 1 bo'lishi uchun ko'paytma (material rangi o'zgarmay qolsin) */
@@ -55,7 +57,7 @@ export function surf(mat, o) {
         float dst=length(vViewPosition), cu=length(fwidth(n3))/max(length(fwidth(vP3)),1e-4); cu=smoothstep(7.,30.,cu)*(1.-smoothstep(12.,30.,dst));
         float chip=smoothstep(.62,.80,wr.g*(.30+.70*smoothstep(.52,.74,big3))+cu*wr.r*.46+(big3-.5)*.2)*${f(o.dirt)}; float scr=smoothstep(.10,.42,wr.g)*(1.-chip);
         float rus=smoothstep(.35,.95,wr.b*.8+cu*wr.r*.35+(big3-.5)*.4)*(1.-chip*.6)*${f(o.dirt)};
-        float du=clamp((.10+.34*smoothstep(.25,.95,up3)+.12*smoothstep(-.1,-.9,up3))*smoothstep(.15,.85,wr.r*.7+big3*.5)*1.5,0.,.62)*${f(o.dirt)}; du*=1.-uRain*.75;
+        float du=clamp((.10+.34*smoothstep(.25,.95,up3)+.12*smoothstep(-.1,-.9,up3))*smoothstep(.15,.85,wr.r*.7+big3*.5)*1.5,0.,.62)*${f(o.dirt)}; du*=1.-uRain*.75; float md=smoothstep(1.5,.35,vP3.y)*smoothstep(-.6,.1,vP3.y)*smoothstep(.28,.72,wr.r*.55+big3*.6+(.9-vP3.y)*.18)*${f(o.dirt)}; du=max(du,md*.62);
         float bm=smoothstep(.44,.74,big3*.55+wr.r*.45+cu*.3)*${f(o.bare)}; vec3 pc=diffuseColor.rgb*(.90+.16*big3); pc=mix(pc,pc*1.35+.03,scr*.35); pc=mix(pc,vec3(.13,.062,.03),rus*.55); pc=mix(pc,mix(vec3(.11,.105,.10),vec3(.17,.075,.035),smoothstep(.3,.8,wr.r)),chip);
         pc=mix(pc,mix(vec3(.30,.29,.275),vec3(.52,.51,.49),smoothstep(.1,.6,wr.g))*(.7+.5*wr.r),bm*(1.-rus*.5)); chip=max(chip,bm); diffuseColor.rgb=mix(pc,vec3(.36,.29,.20)*(.75+.5*wr.r),du); gR3=(chip-bm)*.35+bm*.06+rus*.4+du*.75+scr*.15; gAo=1.; gCoat=clamp(1.-chip-rus*.8-du*1.4,0.,1.);`;
       nor = `vec3 dn=triN(p3,w3)*${f(o.k)};`;
@@ -76,6 +78,7 @@ export function surf(mat, o) {
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n material.clearcoat*=gCoat;\n#endif')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.indirectDiffuse*=gAo; reflectedLight.indirectSpecular*=gAo; reflectedLight.directDiffuse*=mix(1.,gAo,.45);');
     if (!paint) sh.fragmentShader = sh.fragmentShader.replace('material.clearcoat*=gCoat;', '');
+    if (o.wet && !mat.transparent && /asphalt|tile|concrete/.test(S)) sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.a=1.-uRain*.55*smoothstep(.85,.98,abs(n3.y))*(1.-smoothstep(.25,.75,mt.r)*.6);');
   };
   mat.customProgramCacheKey = () => key; mat.needsUpdate = true; return mat;
 }

@@ -1,6 +1,9 @@
 /* Dunyo: relyef, qum maydonlari, osmon, bulutlar, suv, o'simliklar, binolar */
+import { Post } from './post.js';
+import { STY, pineLP, leafLP, bushLP, folLP, flat } from './style.js';
+import { PLACE } from './places.js';
+import { rockGeo } from './rock.js';
 import { THREE, G, Q, T, MAT, scene, renderer, clamp, lerp, smooth, rnd, mulberry, box, rbox, cyl, mesh, logMesh, TX, surf } from './core.js';
-import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Land, LandView, GrassRing, makeLandMat, uWet, M_SAND } from './land.js';
 export { uWet };
@@ -30,8 +33,8 @@ export const DALA = { x: 37, z: 0, w: 60, d: 46, D: 1.3, L: 0 }; DALA.z = roadZ(
 /* Ferma: ekin dalasi (w×d) va hovli (yz — hovli o'qi); MARKET — shahardagi do'kon oldi */
 export const FARM = { x: 37, z: DALA.z - 56, w: 48, d: 24, yz: DALA.z - 34 }, MARKET = { x: 9, z: 26, r: 5.5 };
 export function segDist(px, pz, ax, az, bx, bz) { const vx = bx - ax, vz = bz - az, t = clamp(((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz), 0, 1); return Math.hypot(px - ax - vx * t, pz - az - vz * t); }
-export function swampMask(x) { return smooth(70, 95, x) * (1 - smooth(160, 185, x)); }
-export function rainMask(x) { return smooth(-172, -158, x) * (1 - smooth(-112, -92, x)); }
+export function swampMask(x) { return PLACE ? 0 : smooth(70, 95, x) * (1 - smooth(160, 185, x)); }
+export function rainMask(x) { return PLACE ? 0 : smooth(-172, -158, x) * (1 - smooth(-112, -92, x)); }
 function bumpMask(x) { return smooth(-168, -160, x) * (1 - smooth(-126, -116, x)); }
 const townX = x => smooth(-138, TOWN.x0, x) * (1 - smooth(TOWN.x1, 84, x));
 function roadY(x) {
@@ -40,7 +43,9 @@ function roadY(x) {
   const s = swampMask(x), flat = 1 - 0.8 * smooth(50, 66, x) * (1 - smooth(110, 130, x));   // shahardan botqoqqa tushish: yuk yo'li nishabi 10° dan oshmasin
   return lerp(w * hills * flat * (1 - s) - 2.2 * s, TOWN.L, townX(x));
 }
+const NOPAD = { q: 0, dp: 0, lg: 0, tr: 0, sm: 0, st: 0, sh: 0, dl: 0, dh: 0, tw: 0, fm: 0, ln: 0 };
 export function padMasks(x, z) {
+  if (PLACE) return NOPAD;
   const q = (1 - smooth(-190, -168, x)) * (1 - smooth(70, 90, Math.abs(z)));
   const dx = x - DEPOT.x, dz = z - DEPOT.z;
   const dp = (1 - smooth(26, 40, Math.abs(dx))) * (1 - smooth(45, 60, Math.abs(dz)));
@@ -63,7 +68,7 @@ export const SITE_HILLS = [[-18, -14, 3.2, 7], [14, -20, 2.4, 6], [20, 3, 3.2, 7
 /** Soy (drenaj kanali) maydonni g'arbdan sharqqa kesib o'tadi; uchlarida beton quvurlar */
 export const STREAM = { dz: 15, hw: 2.6, bank: 2.2, depth: 1.75, WL: 0 };
 export const streamZ = x => SITE.z + STREAM.dz + 2.6 * Math.sin((x - SITE.x) * 0.11) + 1.2 * Math.sin((x - SITE.x) * 0.31 + 1);
-export function inStream(x, z, m = 0) { return Math.abs(x - SITE.x) < SITE.w / 2 + 2 && Math.abs(z - streamZ(x)) < STREAM.hw + STREAM.bank + m; }
+export function inStream(x, z, m = 0) { return !PLACE && Math.abs(x - SITE.x) < SITE.w / 2 + 2 && Math.abs(z - streamZ(x)) < STREAM.hw + STREAM.bank + m; }
 SITE.L = roadY(SITE.x) + 0.25; DALA.L = roadY(DALA.x) + 0.1; STREAM.WL = SITE.L - 0.55;
 export const DALA_HILLS = [];
 { const r = mulberry(77); for (let k = 0; k < 15; k++) DALA_HILLS.push([(r() - 0.5) * (DALA.w - 10), (r() - 0.5) * (DALA.d - 10), 0.9 + r() * 1.9, 3.5 + r() * 5]); }
@@ -128,9 +133,10 @@ function splat0(x, z, h, o, slope) {
   o[4] = dp; o[5] = 0; o[6] = Math.max(rainMask(x), sw * 0.8, 0.25);
 }
 export const land = new Land();
-land.init(ground0, depth0, splat0);
+if (PLACE) { land.init(PLACE.gnd, PLACE.dep, PLACE.spl); for (const [x, z, r, h, m] of PLACE.heaps) land.heap(x - r, x + r, z - r, z + r, m, (a, b) => { const d = Math.hypot(a - x, b - z) / r * (1 + 0.16 * Math.sin(Math.atan2(b - z, a - x) * 3 + x) + 0.07 * Math.sin(Math.atan2(b - z, a - x) * 7 + z)); return d >= 1 ? 0 : h * Math.min(1, (1 - d) * 1.25) * (1 - 0.18 * Math.max(0, 0.35 - d)) + (d < 0.92 ? 0.05 * Math.sin(a * 2.7 + b) * Math.cos(b * 3.1) : 0); }); }
+else land.init(ground0, depth0, splat0);
 /* karyer qum uyumi */
-land.heap(PILE.x - PILE.r, PILE.x + PILE.r, PILE.z - PILE.r, PILE.z + PILE.r, M_SAND, (x, z) => {
+if (!PLACE) land.heap(PILE.x - PILE.r, PILE.x + PILE.r, PILE.z - PILE.r, PILE.z + PILE.r, M_SAND, (x, z) => {
   const d = Math.hypot(x - PILE.x, z - PILE.z); if (d >= PILE.r) return 0;
   const t = 1 - d / PILE.r; return PILE.h * t * t * (3 - 2 * t) + 0.3 * Math.sin(x * 1.3) * Math.sin(z * 1.1) * t;
 });
@@ -234,9 +240,9 @@ export class SandField {
 }
 const region = (cx, cz, r) => { let v = 0, ver = -1; return { cx, cz, r, volume() { if (ver !== land.ver) { ver = land.ver; v = land.volume(cx, cz, r); } return v; }, sample: (x, z) => Math.hypot(x - cx, z - cz) < r ? Math.max(0, land.height(x, z) - land.ground(x, z)) : 0, add: (x, z, v, rad) => land.add(x, z, v, rad, M_SAND), remove: (x, z, v, rad) => land.remove(x, z, v, rad), inside: (x, z) => Math.hypot(x - cx, z - cz) < r }; };
 export const quarryF = region(PILE.x, PILE.z, 17), depotF = region(DEPOT.x, DEPOT.z, 23);
-export const QUARRY_VOL0 = quarryF.volume();
-export const inDala = (x, z, m = 0) => Math.abs(x - DALA.x) < DALA.w / 2 + m && Math.abs(z - DALA.z) < DALA.d / 2 + m;
-export const inTown = (x, z, m = 0) => x > TOWN.x0 - m && x < TOWN.x1 + m && z > roadZ(x) - m && z < TOWN.z1 + m;
+export const QUARRY_VOL0 = Math.max(1, quarryF.volume());
+export const inDala = (x, z, m = 0) => !PLACE && Math.abs(x - DALA.x) < DALA.w / 2 + m && Math.abs(z - DALA.z) < DALA.d / 2 + m;
+export const inTown = (x, z, m = 0) => !PLACE && x > TOWN.x0 - m && x < TOWN.x1 + m && z > roadZ(x) - m && z < TOWN.z1 + m;
 export const fields = [land];
 /** Jonli suv (water.js) ulanadi: chuqurlik va sath shu yerdan so'raladi */
 export const WATER = { depth: null, level: null };
@@ -244,10 +250,13 @@ export function waterDepth(x, z) { if (WATER.depth) return WATER.depth(x, z); re
 export function waterLevel(x, z) { return WATER.level ? WATER.level(x, z) : STREAM.WL; }
 export function fieldAt(x, z) { return land.inside(x, z) ? land : null; }
 /** Hozirgi yer sathi / qazib bo'lmaydigan asos / dastlabki sath */
-export function terrainH(x, z) { return land.height(x, z); }
+/** Ko'prik taxtasi: ustida yurilganda yer o'rnida shu sath */
+export const DECKS = [];
+export function terrainH(x, z) { const h = land.height(x, z); for (const d of DECKS) { const u = Math.abs(z - d.z), v = Math.abs(x - d.x); if (u < d.L / 2 && v < d.w / 2 && h < d.y) return d.y; } return h; }
 export function baseH(x, z) { return land.rock(x, z); }
 export function groundH(x, z) { return land.ground(x, z); }
 export function surface(x, z) {
+  if (PLACE) return surfP(x, z);
   const d = Math.abs(z - roadZ(x)), r = rainMask(x) * G.weather, pad = padMasks(x, z), water = waterDepth(x, z), k = land.idx(x, z), up = land.H[k] - land.S0[k];
   const hard = land.K[k] === 1 && up < 0.05, loose = land.U[k] ? Math.max(0, up) : 0, packed = land.P[k] / 255;
   // botqoqda ko'tarma yo'l: suvdan baland to'kilgan quruq tuproq ushlab turadi
@@ -255,57 +264,52 @@ export function surface(x, z) {
   const mud = hard ? 0 : Math.max(sw * (1 - 0.97 * pad.lg) * (1 - 0.45 * pad.tr), r * (d > ROAD_HW ? 0.35 : 0.12), water > 0.05 ? Math.min(1, 0.45 + water * 0.6) : 0, loose > 0.1 && packed < 0.7 ? Math.min(0.5, loose) * smooth(0.45, 0.8, moistAt(x, z)) : 0);
   return { mud, water, rain: r, road: d < ROAD_HW || hard, sand: loose > 0.12 && packed < 0.6, dirt: !!land.U[k], hard, loose, pad, snow: land.E ? smooth(0.02, 0.25, land.snowAt(x, z)) : 0 };
 }
+function surfP(x, z) {
+  const k = land.idx(x, z), up = land.H[k] - land.S0[k], loose = land.U[k] ? Math.max(0, up) : 0, packed = land.P[k] / 255, deck = terrainH(x, z) > land.height(x, z) + 0.02, water = deck ? 0 : waterDepth(x, z), i = (clamp(Math.round(z + 160), 0, 320) * 641 + clamp(Math.round(x + 320), 0, 640)) * 8, sp = land.sp;
+  const mud = deck ? 0 : Math.max(water > 0.05 ? Math.min(1, 0.4 + water * 0.55) : 0, PLACE.mudAt && !land.E ? PLACE.mudAt(x, z) : 0, loose > 0.1 && packed < 0.7 ? Math.min(0.5, loose) * smooth(0.45, 0.8, moistAt(x, z)) : 0);
+  return { mud, water, rain: 0, road: deck || sp[i] + sp[i + 3] > 130, sand: loose > 0.12 && packed < 0.6 || sp[i + 5] > 150, dirt: !!land.U[k], hard: deck, loose, pad: NOPAD, snow: land.E ? smooth(0.02, 0.25, land.snowAt(x, z)) : 0 };
+}
 /** Tuproq namligi 0…1: yomg'ir, botqoq, suv yaqini */
 export function moistAt(x, z) {
+  if (PLACE) return waterDepth(x, z) > 0.02 ? 0.95 : PLACE.wet * 0.45;
   const y = terrainH(x, z), r = rainMask(x) * G.weather * 0.75, sw = swampMask(x) * smooth(1.2, -0.2, y - WATER_Y) * 0.9, wd = waterDepth(x, z);
   return clamp(Math.max(r, sw, wd > 0.02 ? 0.95 : 0, wd <= 0.02 && inStream(x, z) ? 0.6 : 0), 0, 1);
 }
-export const inDepot = (x, z) => (x - DEPOT.x) ** 2 + (z - DEPOT.z) ** 2 < DEPOT.r * DEPOT.r;
-export const inQuarry = (x, z) => x < -168 && Math.abs(z) < 75;
-export const inLog = (x, z) => Math.hypot(x - LOG.x, z - LOG.z) < LOG.r;
-export const inSawUnload = (x, z) => Math.hypot(x - SAW.unload.x, z - SAW.unload.z) < SAW.unload.r;
+export const inDepot = (x, z) => !PLACE && (x - DEPOT.x) ** 2 + (z - DEPOT.z) ** 2 < DEPOT.r * DEPOT.r;
+export const inQuarry = (x, z) => !PLACE && x < -168 && Math.abs(z) < 75;
+export const inLog = (x, z) => !PLACE && Math.hypot(x - LOG.x, z - LOG.z) < LOG.r;
+export const inSawUnload = (x, z) => !PLACE && Math.hypot(x - SAW.unload.x, z - SAW.unload.z) < SAW.unload.r;
 
 /* ---------------- Osmon, quyosh, bulutlar, atrof-muhit yoritilishi ---------------- */
 export const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(52), THREE.MathUtils.degToRad(140));
-export const sky = new Sky(); sky.scale.setScalar(1800); scene.add(sky);
-sky.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );', 'float lm = dot(retColor, vec3(.25, .6, .15)); vec3 cc = mix(vec3(lm), retColor, 1.75); cc = max(cc, 0.) * mix(vec3(.40, .47, .60), vec3(.62, .64, .66), smoothstep(.5, 1.6, lm)); gl_FragColor = vec4(cc, 1.0);'); };
-const su = sky.material.uniforms;
-su.turbidity.value = 3.5; su.rayleigh.value = 1.4; su.mieCoefficient.value = 0.004; su.mieDirectionalG.value = 0.82; su.sunPosition.value.copy(SUN_DIR);
-export const cloudU = { uTime: { value: 0 }, uCover: { value: 0.52 }, uDark: { value: 0 }, uSun: { value: SUN_DIR.clone() }, uDay: { value: 1 }, uGold: { value: 0 } };
-export const clouds = new THREE.Mesh(new THREE.SphereGeometry(1500, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.ShaderMaterial({
-  uniforms: cloudU, transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
-  vertexShader: 'varying vec3 vDir; void main(){ vDir=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-  fragmentShader: `uniform float uTime,uCover,uDark,uDay,uGold; uniform vec3 uSun; varying vec3 vDir;
-    float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-    float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
-    float fbm(vec2 p){ float v=0.,a=.5; for(int i=0;i<6;i++){ v+=a*noise(p); p=p*2.03+vec2(1.7,9.2); a*=.5; } return v; }
-    void main(){
-      vec3 d=normalize(vDir); if(d.y<=0.) discard;
-      vec2 uv=d.xz/(d.y+0.1)*1.3+uTime*vec2(0.006,0.002);
-      // to'p-to'p bulutlar: quyosh tomondagi zichlik kamroq bo'lsa — cheti yorishadi, qalin joyi kulrang
-      vec2 q=uv*1.05; q+=.35*vec2(noise(q*2.1),noise(q*2.1+7.)); float n=fbm(q)*.80+noise(uv*.32+3.)*.34-.02; float c=smoothstep(uCover+.02,uCover+0.20,n);
-      vec2 sd=normalize(uSun.xz+1e-3)*.11; float n2=fbm(q+sd)*.80+noise((uv+sd)*.32+3.)*.34-.02; float th=clamp((n-uCover)*3.2,0.,1.), li=clamp(.62+(n-n2)*3.4-th*.42,0.,1.); float shade=n;
-      vec3 dark=vec3(0.36,0.39,0.44), col=mix(vec3(.50,.55,.63),vec3(1.12,1.08,1.02),li);
-      col=mix(col, dark*(0.8+0.3*shade), uDark);
-      col+=pow(max(dot(d,uSun),0.),20.)*0.45*(1.-uDark)*(1.-th*.6);
-      col=mix(col, col*vec3(1.05,0.62,0.42)+vec3(0.12,0.03,0.0), uGold*(1.-uDark));
-      col*=mix(vec3(0.05,0.06,0.09), vec3(1.), uDay);
-      float a=c*smoothstep(0.,0.16,d.y)*(0.85+0.15*uDark);
-      gl_FragColor=vec4(col,a);
+/* Haqiqiy osmon suratlari (Poly Haven, CC0): kunduz, bulutli, shafaq, tun. Har biri quyoshi o'yin quyoshiga to'g'ri keladigan qilib buriladi.
+   Akslar va yumshoq yorug'lik (environment) ham shu osmondan olinadi va ob-havo o'zgarganda yangilanadi. */
+const SKYU = { sD: { value: TX.sky_day }, sO: { value: TX.sky_over }, sS: { value: TX.sky_set }, sN: { value: TX.sky_night }, uOff: { value: new THREE.Vector4() }, uMix: { value: new THREE.Vector3(0, 0, 1) }, uFogC: { value: new THREE.Color(0xa9bccb) }, uFogK: { value: 0 }, uFlash: { value: 0 }, uG: { value: 0 }, gH: { value: new THREE.Color() }, gM: { value: new THREE.Color() }, gT: { value: new THREE.Color() } };
+if (PLACE && PLACE.skyG && STY) { SKYU.uG.value = 1; ['gH', 'gM', 'gT'].forEach((k, i) => SKYU[k].value.setHex(PLACE.skyG[i])); }
+const skyMat = env => new THREE.ShaderMaterial({ uniforms: { ...SKYU, uEnv: { value: env } }, side: THREE.BackSide, depthWrite: false, fog: false,
+  vertexShader: 'varying vec3 vDir; void main(){ vDir=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: `uniform sampler2D sD,sO,sS,sN; uniform vec4 uOff; uniform vec3 uMix,uFogC; uniform float uEnv,uFogK,uFlash,uG; uniform vec3 gH,gM,gT; varying vec3 vDir;
+    float hs(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); } float ns(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y); }
+    vec3 smp(sampler2D t,float u,float v,float o){ vec3 c=texture2D(t,vec2(fract(u-o),v)).rgb; return pow(c,vec3(2.4))*6.; }
+    void main(){ vec3 d=normalize(vDir); float u=atan(d.z,d.x)*.15915494+.5, el=asin(clamp(d.y,-1.,1.))*57.29578, v=clamp((90.-el)/94.,.0005,.9985);
+      float ov=uMix.x, gd=uMix.y, dy=uMix.z; vec3 c=vec3(0.);
+      if(dy>.004){ vec3 k=smp(sD,u,v,uOff.x); k=max(mix(vec3(dot(k,vec3(.25,.6,.15))),k,1.18),0.)*.92; if(gd>.004) k=mix(k,smp(sS,u,v,uOff.z)*1.15,gd); if(ov>.004) k=mix(k,smp(sO,u,v,uOff.y)*1.35*vec3(1.02,1.,.97),ov); c=k*dy; }
+      if(dy<.996) c+=smp(sN,u,v,uOff.w)*vec3(1.1,1.5,2.3)*(1.-dy)*(1.-ov*.7);
+      if(uG>.5){ float t=clamp(d.y,0.,1.); vec3 k=mix(gH,gM,smoothstep(0.,.22,t)); k=mix(k,gT,smoothstep(.16,.75,t)); vec2 q=d.xz/(d.y+.12); float w=ns(q*vec2(.8,3.2)+7.)*.6+ns(q*vec2(2.1,8.)+3.)*.4; k=mix(k,gH*1.12+.04,smoothstep(.56,.82,w)*smoothstep(.05,.2,t)*.5); c=mix(c,k*1.25,dy*(1.-ov)); }
+      c+=uFlash*vec3(.5,.55,.7);
+      if(uEnv>.5){ float l=dot(c,vec3(.3,.55,.15)); c=mix(vec3(l)*vec3(1.03,1.,.97),c,.55); vec3 g=vec3(.115,.105,.072)*(.12+dy*(1.6-ov*.8)); c=mix(g,c,smoothstep(-3.,1.5,el)); }
+      else c=mix(c,uFogC,max(uFogK,(1.-smoothstep(0.,7.,el))*.72));
+      gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
-    }`
-}));
-clouds.renderOrder = -1; scene.add(clouds);
-{
-  const pm = new THREE.PMREMGenerator(renderer), env = new THREE.Scene();
-  const s2 = new Sky(); s2.scale.setScalar(900); env.add(s2); s2.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );', 'float lm = dot(retColor, vec3(.3, .55, .15)); gl_FragColor = vec4(mix(vec3(lm) * vec3(1.05, 1.0, .95), retColor, .42), 1.0);'); }; s2.material.customProgramCacheKey = () => 'envsky';
-  for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) s2.material.uniforms[k].value = su[k].value;
-  s2.material.uniforms.sunPosition.value.copy(SUN_DIR);
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(800, 32), new THREE.MeshBasicMaterial({ color: 0x55603f })); ground.rotation.x = -Math.PI / 2; ground.position.y = -5; env.add(ground);
-  scene.environment = pm.fromScene(env, 0.02).texture;
-  pm.dispose();
-}
+    }` });
+export const sky = new THREE.Mesh(new THREE.SphereGeometry(1600, 64, 32), skyMat(0)); sky.renderOrder = -3; sky.frustumCulled = false; scene.add(sky);
+export const clouds = new THREE.Object3D();
+const envS = new THREE.Scene(); envS.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), skyMat(1)));
+const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null, envKey = '', envAt = -9;
+function refreshEnv(t) { const m = SKYU.uMix.value, k = [m.x * 12 | 0, m.y * 12 | 0, m.z * 12 | 0, SKYU.uOff.value.x * 60 | 0].join(); if (k === envKey || (envRT && Math.abs(t - envAt) < 1.2)) return; envKey = k; envAt = t; const fl = SKYU.uFlash.value; SKYU.uFlash.value = 0; const rt = pmrem.fromScene(envS, 0, 0.1, 100); SKYU.uFlash.value = fl; scene.environment = rt.texture; if (envRT) envRT.dispose(); envRT = rt; }
+{ const u = Math.atan2(SUN_DIR.z, SUN_DIR.x) / 6.283185 + 0.5; SKYU.uOff.value.set(u - 214.1 / 360, u - 209.4 / 360, u - 217.6 / 360, 0); refreshEnv(0); }
+export const setFlash = f => { SKYU.uFlash.value = f; };
 /* Yulduzlar (tunda ko'rinadi) */
 const stars = (() => {
   const n = 1400, p = new Float32Array(n * 3), v = new THREE.Vector3();
@@ -321,28 +325,27 @@ export function dayLight(hour) {
   let el, az;
   if (h >= 5.5 && h <= 19.5) { const f = (h - 5.5) / 14; el = 58 * Math.sin(Math.PI * f) - 4; az = 75 + 190 * f; }
   else { const f = ((h - 19.5 + 24) % 24) / 10; el = -30 * Math.sin(Math.PI * f) - 4; az = 265 + 190 * f; }
-  const day = smooth(-5, 9, el), gold = smooth(22, 3, el) * smooth(-6, 1, el);
-  SUNV.setFromSphericalCoords(1, (90 - el) * DEG, az * DEG); su.sunPosition.value.copy(SUNV); cloudU.uSun.value.copy(SUNV);
+  if (PLACE && PLACE.sun) az += PLACE.sun; if (PLACE && PLACE.el && STY) el = PLACE.el; const day = smooth(-5, 9, el), gold = smooth(22, 3, el) * smooth(-6, 1, el);
+  SUNV.setFromSphericalCoords(1, (90 - el) * DEG, az * DEG); { const u = Math.atan2(SUNV.z, SUNV.x) / 6.283185 + 0.5; SKYU.uOff.value.set(u - 214.1 / 360, u - 209.4 / 360, u - 217.6 / 360, 0); }
   // yorug'lik yo'nalishi: kunduzi quyosh (kamida 6°), tunda oy
   if (day > 0.04) SUN_DIR.setFromSphericalCoords(1, (90 - Math.max(el, 6)) * DEG, az * DEG);
   else SUN_DIR.setFromSphericalCoords(1, 50 * DEG, (az + 180) * DEG);
   return { day, gold, el, h };
 }
 export function updateSky(rainI, t, D = { day: 1, gold: 0 }) {
-  su.turbidity.value = lerp(lerp(1.6, 7, D.gold), 12, rainI); su.rayleigh.value = lerp(lerp(0.95, 2.6, D.gold), 0.6, rainI); su.mieCoefficient.value = lerp(0.0022, 0.004, rainI);
-  cloudU.uTime.value = t; cloudU.uCover.value = lerp(0.52, 0.12, rainI); cloudU.uDark.value = rainI; cloudU.uDay.value = D.day; cloudU.uGold.value = D.gold;
-  scene.environmentIntensity = lerp(0.82, 0.45, rainI) * lerp(0.1, 1, D.day);
+  SKYU.uMix.value.set(smooth(0.05, 0.75, rainI), D.gold, D.day); SKYU.uFogC.value.copy(scene.fog.color); refreshEnv(t);
+  scene.environmentIntensity = lerp(0.82, 0.45, rainI) * lerp(0.5, 1, D.day);
   stars.material.opacity = (1 - smooth(0, 0.5, D.day)) * (1 - rainI) * 0.9; stars.visible = stars.material.opacity > 0.01;
 }
 
 /* ---------------- Relyef (teksturali, aralashtirilgan) ---------------- */
 export let view = null, grassRing = null;
 export function buildTerrain() {
-  view = new LandView(land, makeLandMat());
+  view = new LandView(land, makeLandMat()); if (PLACE) return;
   // Botqoq suvi
   const wg = new THREE.PlaneGeometry(88, 290, 1, 1); wg.rotateX(-Math.PI / 2);
   const wuv = wg.attributes.uv; for (let i = 0; i < wuv.count; i++) wuv.setXY(i, wuv.getX(i) * 22, wuv.getY(i) * 72);
-  const wm = new THREE.MeshStandardMaterial({ map: T.water, normalMap: T.waterN, normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.05, metalness: 0.05, transparent: true, opacity: 0.9, envMapIntensity: 1.3 });
+  const wm = new THREE.MeshStandardMaterial({ map: T.water, normalMap: T.waterN, normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.05, metalness: 0.05, transparent: true, opacity: 0.9, envMapIntensity: 1.3 }); if (Post.can) { wm.blending = THREE.CustomBlending; wm.blendSrc = THREE.SrcAlphaFactor; wm.blendDst = THREE.OneMinusSrcAlphaFactor; wm.blendSrcAlpha = THREE.ZeroFactor; wm.blendDstAlpha = THREE.OneMinusSrcAlphaFactor; }
   G.water = new THREE.Mesh(wg, wm); G.water.position.set(128, WATER_Y, 0); G.water.receiveShadow = true; scene.add(G.water);
   // soy suvi: o'zan bo'ylab tasma, oqim yo'nalishida harakatlanadi
   {
@@ -373,6 +376,12 @@ export function buildTerrain() {
 
 /* ---------------- O'simliklar ---------------- */
 export const treeCols = [], buildingCols = [];
+/* Yaqin to'siqlar: 10 metrli kataklar bo'yicha (minglab qoya bo'lganda ham tez) */
+let CG = null, cgN = -1; const NONE = [];
+export function nearCols(x, z) {
+  if (cgN !== buildingCols.length) { cgN = buildingCols.length; CG = new Map(); for (const b of buildingCols) { const i = Math.floor(b.x / 10), j = Math.floor(b.z / 10); for (let u = -1; u < 2; u++) for (let w = -1; w < 2; w++) { const k = (i + u) * 4096 + j + w; let a = CG.get(k); if (!a) CG.set(k, a = []); a.push(b); } } }
+  return CG.get(Math.floor(x / 10) * 4096 + Math.floor(z / 10)) || NONE;
+}
 export const TREES = {}, SOFT = [];
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 /** Daraxtni yiqitish: instanslar yashiriladi, to'qnashuvdan olinadi; yiqilish uchun alohida model qaytariladi */
@@ -469,7 +478,7 @@ export function buildVegetation() {
   for (let r = 0; r < rows; r++) { const t = r / (rows - 1), R = lerp(2.25, 0.5, t ** 0.9), y = lerp(1.35, 7.0, t), n = Math.round(lerp([5, 7, 8][RICH], 4, t)); pc.set(0, y - 1.1, 0);
     for (let i = 0; i < n; i++) { const a = i / n * 6.283 + r * 1.1 + rf() * 0.4, L = R * (0.82 + rf() * 0.3), d = dirOf(a, lerp(-0.02, 0.62, t) + (rf() - 0.5) * 0.2), b = new V3(0, y + (rf() - 0.5) * 0.22, 0), dk = q => clamp(0.30 + Math.hypot(q.x, q.z) / (R + 0.2) * 0.62 + t * 0.12, 0.28, 1); pn.card(b, d, L, L * 0.86, (rf() - 0.5) * 0.7, pc, dk, lerp(0.26, 0.05, t)); if (RICH && (i + r) % 2 === 0) pn.card(b, d, L * 0.9, L * 0.6, 1.2 + rf() * 0.7, pc, dk, lerp(0.26, 0.05, t)); } }
   for (const a of [0, 1.57]) pn.card(new V3(0, 6.7, 0), UY, 1.1, 0.75, a, new V3(0, 6.2, 0), () => 1);
-  const pineG = pn.geo();
+  const pineG = STY ? pineLP() : pn.geo();
   const trunkG = new THREE.CylinderGeometry(0.11, 0.24, 4.6, 12, 8); trunkG.translate(0, 2.3, 0);
   { const p = trunkG.attributes.position, u = trunkG.attributes.uv; for (let i = 0; i < p.count; i++) { const y = p.getY(i), a = Math.atan2(p.getX(i), p.getZ(i)), f = 1 + 0.75 * Math.exp(-y * 4.2) * (1 + 0.35 * Math.sin(a * 5)) + 0.05 * Math.sin(a * 3 + y * 2.1); p.setX(i, p.getX(i) * f); p.setZ(i, p.getZ(i) * f); u.setY(i, u.getY(i) * 1.6); } trunkG.computeVertexNormals(); }
   // Bargli daraxt
@@ -477,33 +486,33 @@ export function buildVegetation() {
   { const nb = [9, 12, 15][RICH]; for (let i = 0; i < nb; i++) { const t = i / (nb - 1), a = i * 2.39996 + rf() * 0.5, y = lerp(2.15, 5.5, t), el = lerp(0.28, 1.0, t) + (rf() - 0.5) * 0.25, L = lerp(1.75, 1.0, t) * (0.85 + rf() * 0.3), b = new V3(0, y, 0), d = dirOf(a, el), p1 = b.clone().addScaledVector(d, L * 0.5); p1.y += 0.06; const p2 = b.clone().addScaledVector(d, L); p2.y += 0.24; lf.tube([b, p1, p2], lerp(0.075, 0.045, t), 0.018, 5);
     const at = [[1, 0, 0], [0.72, 0.75, 0.1], [0.72, -0.75, 0.05], [0.42, 0.95, 0.35], [0.42, -0.95, 0.3], [0.95, 0.35, 0.6], [0.85, -0.4, -0.35], [0.25, 1.3, 0.7]].slice(0, [4, 6, 8][RICH]); for (const [k, da, de] of at) { const q = b.clone().lerp(p2, k), s = (1.25 + rf() * 0.5) * (RICH ? 1 : 1.3); lf.card(q, dirOf(a + da + (rf() - 0.5) * 0.4, el * 0.7 + de + (rf() - 0.5) * 0.3), s, s * 0.95, rf() * 3.1416, lc, ldk, 0.12); } }
     for (let i = 0; i < 5; i++) lf.card(new V3(0.05, 5.7 + rf() * 0.4, 0.08), dirOf(i * 1.257, 0.75 + rf() * 0.6), 1.3, 1.2, rf() * 3, lc, ldk); }
-  const leafG = lf.geo();
+  const leafG = STY ? leafLP() : lf.geo();
   const deadParts = [new THREE.CylinderGeometry(0.1, 0.28, 5, 8).translate(0, 2.5, 0).toNonIndexed()];
   for (let k = 0; k < 6; k++) { const g = new THREE.CylinderGeometry(0.02, 0.075, 1.8 - k * 0.15, 6).toNonIndexed(); g.translate(0, 0.9 - k * 0.07, 0); g.rotateZ((0.75 + rf() * 0.4) * (k % 2 ? 1 : -1)); g.rotateY(k * 2.1); g.translate(0, 2.2 + k * 0.45, 0); deadParts.push(g); }
   const deadG = mergeGeometries(deadParts);
   const folM = (n, back, rough) => { const m = new THREE.MeshStandardMaterial({ map: TX[n + '_c'], normalMap: TX[n + '_n'], normalScale: new THREE.Vector2(0.9, -0.9), vertexColors: true, roughness: rough, alphaTest: 0.4, side: THREE.DoubleSide, envMapIntensity: 0.6 }); m.userData.back = back; return m; };
-  const pineMat = folM('pine', 0.1, 0.9); addWind(pineMat, 0.03);
-  const leafMat = folM('leaf', 0.2, 0.88); addWind(leafMat, 0.05);
-  const bushMat = folM('bush', 0.18, 0.88); addWind(bushMat, 0.03);
-  const N = Q.trees;
+  const pineMat = STY ? folLP(0x547f45, 0.04) : folM('pine', 0.1, 0.9); addWind(pineMat, 0.03);
+  const leafMat = STY ? folLP(PLACE && PLACE.treeC ? 0xffffff : 0x86b84a, 0.08) : folM('leaf', 0.2, 0.88); addWind(leafMat, 0.05);
+  const bushMat = STY ? folLP(0x86b04c, 0.08) : folM('bush', 0.18, 0.88); addWind(bushMat, 0.03);
+  const N = PLACE ? Math.round(PLACE.nT * Q.trees / 820) + 1 : Q.trees;
   const trunks = new THREE.InstancedMesh(trunkG, MAT.bark, N + 99), pines = new THREE.InstancedMesh(pineG, pineMat, N), leafs = new THREE.InstancedMesh(leafG, leafMat, N + 99), deads = new THREE.InstancedMesh(deadG, MAT.bark, 80);
   for (const m of [trunks, pines, leafs, deads]) { m.castShadow = true; m.receiveShadow = true; }
   let nt = 0, np = 0, nl = 0, nd = 0;
   const DT = 26;   // dala daraxtlari (birinchi bo'lib joylanadi)
-  for (let t = 0; t < N * 25 + DT && nt < N; t++) {
+  for (let t = 0; !PLACE && t < N * 25 + DT && nt < N; t++) {
     const inD = t < DT, near = rnd() < 0.55, fr = t % 9 === 0, fa = rnd() * 6.28, fd = LOG.r + 3 + rnd() * 20;
     let x = fr ? LOG.x + Math.cos(fa) * fd : -290 + rnd() * 580, z = fr ? LOG.z + Math.sin(fa) * fd : near ? roadZ(x) + (rnd() < 0.5 ? -1 : 1) * (ROAD_HW + 8 + rnd() * 50) : -140 + rnd() * 280;
     if (inD) { x = DALA.x + (rnd() - 0.5) * (DALA.w - 6); z = DALA.z + (rnd() - 0.5) * (DALA.d - 6); }
     else if (!okSpot(x, z, ROAD_HW + 7)) continue;
     const h = inD ? terrainH(x, z) : groundH(x, z); if (h < -1.9) continue;
     const s = 0.75 + rnd() * 0.75;
-    p.set(x, h - 0.15, z); qt.setFromEuler(e.set((rnd() - 0.5) * 0.08, rnd() * 6.28, (rnd() - 0.5) * 0.08)); sc.set(s, s * (0.85 + rnd() * 0.3), s); mtx.compose(p, qt, sc);
+    p.set(x, h - 0.15, z); qt.setFromEuler(e.set((rnd() - 0.5) * 0.08, rnd() * 6.28, (rnd() - 0.5) * 0.08)); { const ry = 0.85 + rnd() * 0.3; sc.set(s * (1.12 - (ry - 0.85) * 0.5), s * ry, s * (0.92 + (ry - 0.85) * 0.5)); } mtx.compose(p, qt, sc);
     const nearLog = Math.hypot(x - LOG.x, z - LOG.z) < 40;
     if (swampMask(x) > 0.5 && !nearLog) { if (nd < 80 && rnd() < 0.5) { const di = nd; deads.setMatrixAt(nd++, mtx); treeCols.push({ x, z, r: 0.35 * s, rem() { deads.setMatrixAt(di, new THREE.Matrix4().makeScale(0, 0, 0)); deads.instanceMatrix.needsUpdate = true; } }); } continue; }
     const tree = { ti: nt, s, y: h - 0.15, rot: e.y, dala: inD };
     trunks.setMatrixAt(nt++, mtx);
-    if (rnd() < 0.55) { tree.pine = np; pines.setMatrixAt(np, mtx); pines.setColorAt(np++, col.setHSL(0.3 + rnd() * 0.05, 0.35, 0.55 + rnd() * 0.25)); }
-    else { tree.leaf = nl; leafs.setMatrixAt(nl, mtx); leafs.setColorAt(nl++, col.setHSL(0.2 + rnd() * 0.08, 0.5, 0.55 + rnd() * 0.3)); }
+    if (rnd() < 0.55) { tree.pine = np; pines.setMatrixAt(np, mtx); { const q = rnd(); pines.setColorAt(np++, col.setHSL(0.19 + q * 0.13, 0.30, 0.50 + rnd() * 0.32)); } }
+    else { tree.leaf = nl; leafs.setMatrixAt(nl, mtx); { const q = rnd(); leafs.setColorAt(nl++, col.setHSL(0.125 + Math.sqrt(q) * 0.135, 0.46, 0.52 + rnd() * 0.32)); } }
     treeCols.push({ x, z, r: 0.5 * s, tree });
   }
   trunks.count = nt; pines.count = np; leafs.count = nl; deads.count = nd;
@@ -520,16 +529,17 @@ export function buildVegetation() {
   bladeG.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3)); bladeG.setAttribute('uv', new THREE.Float32BufferAttribute(bu, 2));
   bladeG.setAttribute('normal', new THREE.Float32BufferAttribute(bn, 3)); bladeG.setIndex(bi);
   const bladeMat = new THREE.MeshStandardMaterial({ map: T.blade, normalMap: T.bladeN, normalScale: new THREE.Vector2(0.5, -0.5), envMapIntensity: 0.6, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.9 }); bladeMat.userData.grass = true; bladeMat.userData.back = 0.2; addWind(bladeMat, 0.14);
-  grassRing = new GrassRing(land, bladeG, bladeMat, (c, x, z, r, pt) => swampMask(x) > 0.5 ? c.setHSL(0.14 + r * 0.05, 0.3, 0.36 + r * 0.12) : c.setRGB(0.92 + (1 - pt) * 0.32, 0.94 + (1 - pt) * 0.04, 0.82).multiplyScalar(0.74 + r * 0.36));
+  grassRing = new GrassRing(land, bladeG, bladeMat, (c, x, z, r, pt) => PLACE ? PLACE.bladeC(c, x, z, r, pt) : swampMask(x) > 0.5 ? c.setHSL(0.14 + r * 0.05, 0.3, 0.36 + r * 0.12) : c.setRGB(0.92 + (1 - pt) * 0.32, 0.94 + (1 - pt) * 0.04, 0.82).multiplyScalar(0.74 + r * 0.36));
 
   // Butalar va toshlar
   const bp2 = new Plant(), b0 = new V3(0, 0.1, 0); for (let i = 0, n = [10, 14, 20][RICH]; i < n; i++) { const a = i * 2.39996, el = 0.35 + (i / n) * 1.05, s = 1.15 + rf() * 0.5; bp2.card(new V3(Math.sin(a) * 0.18, 0, Math.cos(a) * 0.18), dirOf(a, el), s, s * 0.95, rf() * 3.14, b0, q => clamp(0.3 + Math.hypot(q.x, q.y, q.z) * 0.5, 0.3, 1), 0.15); }
-  const bushG = bp2.geo();
-  const bush = new THREE.InstancedMesh(bushG, bushMat, Q.bushes); bush.castShadow = true; bush.receiveShadow = true;
-  const rockG = jitter(new THREE.DodecahedronGeometry(1, 1), 0.45, 302);
-  const rocks = new THREE.InstancedMesh(rockG, MAT.stone, 160); rocks.castShadow = true; rocks.receiveShadow = true;
+  const bushG = STY ? bushLP() : bp2.geo();
+  const bush = new THREE.InstancedMesh(bushG, bushMat, Q.bushes * (PLACE ? 2 : 1)); bush.castShadow = true; bush.receiveShadow = true;
+  const rockG = STY ? flat(rockGeo(302, 2)) : rockGeo(302, 7);
+  const rocks = new THREE.InstancedMesh(rockG, PLACE ? PLACE.stoneMat() : MAT.stone, PLACE ? 500 : 160); rocks.castShadow = true; rocks.receiveShadow = true;
   let nb = 0, nr = 0;
-  for (let t = 0; t < 6000 && (nb < Q.bushes || nr < 160); t++) {
+  TREES.bush = bush; TREES.rocks = rocks; TREES.deadG = deadG; TREES.Plant = Plant; TREES.dirOf = dirOf; TREES.addWind = addWind; TREES.deads = deads;
+  for (let t = 0; !PLACE && t < 6000 && (nb < Q.bushes || nr < 160); t++) {
     const x = -290 + rnd() * 580, z = roadZ(x) + (rnd() < 0.5 ? -1 : 1) * (ROAD_HW + 2.5 + rnd() * 60);
     if (!okSpot(x, z, ROAD_HW + 2.5)) continue;
     const h = groundH(x, z); if (h < -1.9) continue;
@@ -542,6 +552,8 @@ export function buildVegetation() {
       SOFT.push({ x, z, y: h, m: rocks, i: nr }); rocks.setMatrixAt(nr++, mtx);
     }
   }
+  // karyer va yalang yerlardagi mayda toshlar
+  { const PB = [rockGeo(71, 2), rockGeo(88, 2)], NP = Q.grass >= 40000 ? 2600 : Q.grass >= 10000 ? 900 : 0, rp = mulberry(733); PB.forEach((g, gi) => { if (!NP || PLACE) return; const m = new THREE.InstancedMesh(g, MAT.stone, NP); m.castShadow = true; m.receiveShadow = true; let n = 0; for (let t = 0; t < 40000 && n < NP; t++) { const qx = -300 + rp() * 600, qz = -145 + rp() * 290, cl = Math.sin(qx * 0.23 + 1) * Math.sin(qz * 0.19) + Math.sin(qx * 0.07 + qz * 0.09); if (rp() > 0.25 + cl * 0.5) continue; const k = land.idx(qx, qz); if (land.K[k] || land.grass(qx, qz) > 0.3 || Math.abs(qz - roadZ(qx)) < ROAD_HW + 1) continue; const h = land.height(qx, qz); if (h < -1.9) continue; const s = 0.035 + rp() ** 5 * 0.3; p.set(qx, h - s * 0.25, qz); qt.setFromEuler(e.set(rp() * 6, rp() * 6, rp() * 6)); sc.set(s, s * (0.55 + rp() * 0.4), s * (0.7 + rp() * 0.5)); m.setMatrixAt(n, mtx.compose(p, qt, sc)); m.setColorAt(n, col.setRGB(1, 0.95, 0.88).multiplyScalar(0.7 + rp() * 0.6)); SOFT.push({ x: qx, z: qz, y: h, m, i: n, peb: s }); n++; } m.count = n; scene.add(m); }); }
   bush.count = nb; rocks.count = nr; scene.add(bush, rocks); SOFT.rocks = rocks;
 }
 

@@ -3,7 +3,8 @@ import { THREE, G, T, MAT, scene, clamp, lerp, box, rbox, cyl, mesh, sideProfile
 import { heapGeo, TrackChain, beltProxy, beltDist, sprocket, rollers, hose, pipe, guard, ladder, shellCab, heavyWheel, arch, hazard, curve, roundPlan } from './parts.js';
 import { terrainH, baseH, surface, land, SandField, STREAM, waterLevel } from './world.js';
 import { emit, puff, addMark, COL } from './fx.js';
-import { IM, wiper, freeze } from './cockpit.js';
+import { tread } from './fine.js';
+import { IM, wiper, freeze, FRZ } from './cockpit.js';
 import { opInterior, truckInterior } from './cabin.js';
 export { opInterior };
 
@@ -30,6 +31,11 @@ export const BedAPI = {
     this.gateQ = out / Math.max(dt, 1e-3); this.sand = Math.max(0, this.sand - out * this.dens()); return out;
   },
   /** Gidravlika: og'ir yuk sekinroq ko'tariladi */
+  /** Kuzov ramada alohida sakraydi; tushirilganda taq etib o'tiradi */
+  bedB(dt) {
+    const b = this.bb || (this.bb = { q: 0, v: 0, a: 0 }), L = Math.min(1.2, this.loadT() / this.cap()); if (b.a > 0.012 && this.bedA <= 0.012) { b.v += 0.09; this.kick(-0.32, 0, 0); if (this.onBed) this.onBed(1 - 0.4 * L); } b.a = this.bedA;
+    if (!(dt > 0)) return b.q; const n = Math.max(1, Math.ceil(dt / 0.012)), h = dt / n; b.v -= clamp(this.ay, -25, 25) * dt * 0.05 * (1 - 0.6 * L); for (let k = 0; k < n; k++) { b.v += (-300 * b.q - 7 * b.v - 0.35) * h; b.q += b.v * h; if (b.q < 0) { b.q = 0; if (b.v < -0.05 && this.onRattle) this.onRattle(Math.min(1, -b.v * 5)); b.v = Math.abs(b.v) * 0.3; } } return b.q = Math.min(b.q, 0.02);
+  },
   tipBed(dt, inp, up, down, max) { this.arm = 0; if (!inp) return; const L = Math.min(1.3, this.loadT() / this.cap()); if (inp.dumpUp) this.bedA = Math.min(max, this.bedA + dt * up * (1 - 0.4 * L)); if (inp.dumpDown) this.bedA = Math.max(0, this.bedA - dt * down); this.arm = inp.dumpUp || inp.dumpDown ? 1 : 0; }
 };
 const tA = new THREE.Vector3(), tB = new THREE.Vector3(); const qT = new THREE.Quaternion();
@@ -135,7 +141,7 @@ export class Vehicle {
     const lev = this.level;
     this.group.position.set(this.x, this.y - this.sink * 0.65 + lev * 0.18, this.z);
     this.group.rotation.set(-this.pitch * (1 - lev * 0.9), this.yaw, this.roll * (1 - lev * 0.9), 'YXZ');
-    if (this.spr) this.springs(dt, snap);
+    if (this.spr) this.springs(dt, snap); else this.heft(dt, snap);
     if (this.wheels.length && dt > 0) this.suspend(dt);
   }
   /** Ressorlar: yuk kuzovni cho'ktiradi (orqasi ko'proq), tormozda burni tushadi, burilishda tashqariga og'adi, notekisda tebranadi */
@@ -147,6 +153,20 @@ export class Vehicle {
     s.q[0] = clamp(s.q[0], -0.2, 0.12); s.q[1] = clamp(s.q[1], -0.08, 0.08); s.q[2] = clamp(s.q[2], -0.09, 0.09);
     this.group.position.y += s.q[0]; this.group.rotation.x -= s.q[1]; this.group.rotation.z += s.q[2];
   }
+  /** Og'irlik: ressorsiz texnika (gusenitsali, yuklagich, kran…) ham massasi bilan tebranadi: qo'zg'alganda burni ko'tariladi, to'xtaganda sho'ng'iydi,
+   *  burilishda og'adi, do'nglikda cho'kadi. rkT — tashqi kuch (cho'mich yerga tiralishi, yuk), kick — zarb */
+  heft(dt, snap) {
+    const s = this.rk || (this.rk = { q: [0, 0, 0], v: [0, 0, 0], vf: this.vf, yw: this.yaw, a: 0, w: 0, t: 0, T: [0, 0, 0] }), wh = this.wheels.length > 0, vf = this.vf;
+    if (snap || !(dt > 0)) { s.q.fill(0); s.v.fill(0); s.vf = vf; s.yw = this.yaw; s.a = s.w = 0; return; }
+    let dy = this.yaw - s.yw; if (Math.abs(dy) > 1) dy = 0; s.a = lerp(s.a, clamp((vf - s.vf) / Math.max(dt, 1e-3), -7, 7), 1 - Math.exp(-14 * dt)); s.w = lerp(s.w, dy / Math.max(dt, 1e-3), 1 - Math.exp(-8 * dt)); s.vf = vf; s.yw = this.yaw; s.t += dt;
+    const w = wh ? 9.5 : 13, z = wh ? 0.17 : 0.24, T = [s.T[0], s.a * (wh ? 0.0075 : 0.0085) + s.T[1], clamp(vf * s.w, -5, 5) * 0.007 + s.T[2]], n = Math.max(1, Math.ceil(dt / 0.012)), h = dt / n;
+    s.v[0] -= clamp(this.ay, -25, 25) * dt * (wh ? 0.16 : 0.1); for (let k = 0; k < n; k++) for (let i = 0; i < 3; i++) { s.v[i] += ((T[i] - s.q[i]) * w * w - s.v[i] * 2 * z * w) * h; s.q[i] += s.v[i] * h; }
+    s.q[0] = clamp(s.q[0], -0.09, 0.07); s.q[1] = clamp(s.q[1], -0.07, 0.09); s.q[2] = clamp(s.q[2], -0.05, 0.05); const e = this.inp ? 0.0009 * (1 + (this.thr || 0) + 2 * (this.lug || 0)) : 0;   // dvigatel titrashi
+    this.group.position.y += s.q[0] + Math.sin(s.t * 71) * e; this.group.rotation.x -= s.q[1]; this.group.rotation.z += s.q[2] + Math.sin(s.t * 53) * e * 0.35;
+  }
+  kick(y, p, r = 0) { const s = this.rk || this.spr; if (s) { s.v[0] += y; s.v[1] += p; s.v[2] += r; } }
+  /** Gidravlik harakat: tezlik nishonga yumshoq yetadi (og'ir yukda sekinroq), to'xtaganda qoldiq tezlik so'nadi. O'zgarishni qaytaradi */
+  servo(k, want, dt, up = 5, dn = 8) { const S = this.sv || (this.sv = {}), o = S[k] || 0; let v = o + (want - o) * (1 - Math.exp(-(Math.abs(want) < Math.abs(o) ? dn : up) * dt)); if (!want && Math.abs(v) < 0.003) v = 0; S[k] = v; return v - o; }
   suspend(dt) {
     this.group.updateMatrixWorld(true);
     const k = 1 - Math.exp(-20 * dt);
@@ -165,8 +185,10 @@ export class Vehicle {
     if (!this.markPts.length) return;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), lx = fz, lz = -fx;
     if (!this._marks) this._marks = this.markPts.map(() => null);
+    if (!this._fm) this._fm = this.markPts.map(() => [1e9, 0, 0]);
     this.markPts.forEach((m, i) => {
       const x = this.x + lx * m.x + fx * m.z, z = this.z + lz * m.x + fz * m.z;
+      { const q = this._fm[i], e = Math.hypot(x - q[0], z - q[1]); if (e > 0.16) { if (e < 2) { const k = land.idx(x, z); if (!land.K[k]) { const u = land.U[k], wt = land.wetAt ? land.wetAt(x, z) : 0; tread(q[0], q[1], x, z, Math.min(m.w, 0.95), (u ? 20 + 26 * (1 - land.P[k] / 255) : 9) + 26 * Math.min(1, wt) + (land.E && land.snowAt(x, z) > 0.03 ? 34 : 0), q[2], this.markPts.length === 2 && m.z === 0, 120 + 120 * Math.min(1, wt)); } q[2] += e; } q[0] = x; q[1] = z; } }
       const last = this._marks[i];
       if (!last) { this._marks[i] = [x, z]; return; }
       const d = Math.hypot(x - last[0], z - last[1]);
@@ -175,6 +197,7 @@ export class Vehicle {
         const s = surface(x, z), y = terrainH(x, z);
         const onPad = (s.pad.dp > 0.5 || s.hard) && !s.sand;
         if (land.E) land.pressSnow(x, z, m.w * 0.5 + 0.12); if (!s.hard) land.press(x, z, m.w * 0.55 + 0.15, this.markPts.length > 2 ? 0.55 : 0.9);
+        if (!s.hard && !s.road) { const q = land.rut(x, z, fx, fz, Math.min(m.w, 0.8), this.markPts.length > 2 ? 1 : 0.7); if (q > 0.004 && s.mud > 0.25) for (let i = 0; i < 4; i++) { const sd = Math.random() < 0.5 ? -1 : 1; emit(x + lx * sd * m.w * 0.6, y + 0.05, z + lz * sd * m.w * 0.6, lx * sd * (0.5 + Math.random()), 0.7 + Math.random(), lz * sd * (0.5 + Math.random()), COL.mud, 0.8, 1); } }
         if (!onPad && y > -2.3) addMark(last[0], last[1], x, z, m.w, s.mud > 0.4 ? 0.9 : s.sand ? 1.7 : s.road ? 1.4 : 1.2);
       }
       this._marks[i] = [x, z];
@@ -418,7 +441,7 @@ export class Kamaz extends Vehicle {
     this.lastR = driveWheeled(this, dt, inp, { kw: 235 + 45 * G.state.up.motor, vmax: 23, drive: 0.72, m0: 11, mass: 11 + load, wb: 5.2, tire: G.state.up.tire, mudLoad: 0.6 + load / cap, loadRatio: load / cap, canDrive: this.fuel > 0 });
     if (inp && inp.y) this.fuel = Math.max(0, this.fuel - Math.abs(inp.y) * dt * (0.25 + 0.02 * load));
     this.place(dt);
-    this.tipBed(dt, inp, 0.42, 0.6, 0.9); this.bed.rotation.x = -this.bedA;
+    this.tipBed(dt, inp, 0.42, 0.6, 0.9); this.bed.rotation.x = -this.bedA - this.bedB(dt);
     // orqa bort: qulfi kuzov ko'tarilganda ochiladi, o'z og'irligi bilan tik osiladi, oqayotgan yuk uni itarib ochadi
     const G1 = this.bedA > 0.14 ? this.bedA + clamp((this.gateQ || 0) * 0.35, this.sand > 0.05 ? 0.12 : 0, 0.55) : 0, n = Math.max(1, Math.ceil(dt / 0.012)), h = dt / n;
     for (let k = 0; k < n; k++) { this.gateV += ((G1 - this.gateA) * 70 - this.gateV * 5) * h; this.gateA += this.gateV * h; if (this.gateA < 0) { this.gateA = 0; if (this.gateV < -0.8 && this.onGate) this.onGate(); this.gateV = 0; } }
@@ -452,11 +475,15 @@ export function makeBelt(len, r, w, th = 0.1, linkLen = 0.22) {
   return g;
 }
 export class Excavator extends Vehicle {
-  constructor() {
-    super({ name: 'Ekskavator', icon: '🚜', halfL: 2.2, halfW: 1.3, camH: 3, camD: 15, cabCam: [0.78, 2.45, 0.55],
-      circles: [{ z: -1.2, r: 1.7 }, { z: 1.2, r: 1.7 }], markPts: [{ x: 1.25, z: 0, w: 0.62 }, { x: -1.25, z: 0, w: 0.62 }] });
-    this.boomA = 0.6; this.stickA = 1.5; this.bucketA = 1.0; this.load = 0; this.spd = 0; this.dBucket = 0; this.dStick = 0; this.massT = 22; this.W = [0, 0, 0, 0]; this.jack = 0; this.sw = { p: 0, r: 0, vp: 0, vr: 0 }; this.lug = 0; this.tipP = null;
-    const g = this.group, Y = MAT.yellow;
+  static kid = {};
+  /** o: { S — o'lcham koeffitsienti, cap — cho'mich m³, mass, spd, trn, rate — tezliklar, armX — strela eni, dz — strela tayanchi siljishi, house(t, h) — o'z korpusi } */
+  constructor(o = {}) {
+    const S = o.S || 1;
+    super({ name: 'Ekskavator', icon: '🚜', halfL: 2.2 * S, halfW: 1.3 * S, camH: 3, camD: 15, cabCam: [0.78, 2.45, 0.55],
+      circles: [{ z: -1.2 * S, r: 1.7 * S }, { z: 1.2 * S, r: 1.7 * S }], markPts: [{ x: 1.25 * S, z: 0, w: 0.62 * S }, { x: -1.25 * S, z: 0, w: 0.62 * S }], ...o.base });
+    this.S = S; this.S3 = S ** 3; this.cap = o.cap || 1; this.isExc = true; this.kSpd = o.spd || 1; this.kTrn = o.trn || 1; this.rate = o.rate || 1; this.exh = o.exh || [[-0.72, 1.7, -2.2]]; this.group.scale.setScalar(S); const kid = Excavator.kid, sub = !!o.house;
+    this.boomA = 0.6; this.stickA = 1.5; this.bucketA = 1.0; this.load = 0; this.spd = 0; this.dBucket = 0; this.dStick = 0; this.massT = o.mass || 22; this.W = [0, 0, 0, 0]; this.jack = 0; this.sw = { p: 0, r: 0, vp: 0, vr: 0 }; this.lug = 0; this.tipP = null;
+    const g = this.group, Y = o.paint || MAT.yellow;
     this.blob(3.6, 5.2);
     // ---- yurish qismi: bo'g'inli gusenitsa, uzun rama, katoklar
     const TX = 1.27, TW = 0.62, circ = [[1.85, 0.47, 0.37], [-1.85, 0.47, 0.37]];
@@ -475,6 +502,7 @@ export class Excavator extends Vehicle {
     rbox(g, [1.3, 0.34, 1.5], [0, 0.78, 0], MAT.chassis, 0.08); cyl(g, 0.72, 0.78, 0.16, [0, 0.95, 0], MAT.steelDark, [0, 0, 0], 40); cyl(g, 0.82, 0.82, 0.09, [0, 1.03, 0], MAT.chassis, [0, 0, 0], 40);
     // ---- yuqori qism
     const t = this.turret = new THREE.Group(); t.position.y = 1.08; g.add(t);
+    if (sub) { const h = this.houseG = new THREE.Group(); h.scale.setScalar(1 / S); t.add(h); o.house.call(this, t, h, Y); freeze(h, -1); } else {
     const rr = (x0, x1, z0, z1, r) => { const p = [], c = (cx, cz, a0) => { for (let k = 0; k <= 5; k++) { const a = a0 + k / 5 * Math.PI / 2; p.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]); } }; c(x1 - r, z1 - r, 0); c(x0 + r, z1 - r, Math.PI / 2); c(x0 + r, z0 + r, Math.PI); c(x1 - r, z0 + r, Math.PI * 1.5); return p; };
     mesh(t, planBody(rr(-1.3, 1.3, -2.6, 1.22, 0.1), 0.14, 0.02), MAT.chassis, [0, 0, 0]);
     // qarshi og'irlik: burchaklari yumaloq, orqasi pastga qiya
@@ -515,11 +543,12 @@ export class Excavator extends Vehicle {
     cyl(t, 0.06, 0.08, 0.14, [1.1, 2.16, -0.1], MAT.amber, [0, 0, 0], 12, false);
     for (const x of [0.45, 1.17]) { rbox(t, [0.2, 0.1, 0.08], [x, 2.1, 0.94], MAT.black, 0.02, false); lamp(t, MAT.lamp, [0.16, 0.075, 0.02], [x, 2.1, 0.985]); }
     lamp(t, MAT.lamp, [0.2, 0.09, 0.02], [-0.88, 0.66, 1.2]);
+    }
     // strela tayanchi (ikki yon plita)
-    for (const x of [-0.5, 0.2]) mesh(t, sideProfile([[0.3, 0.12], [0.55, 0.85], [0.95, 1.05], [1.25, 0.95], [1.4, 0.4], [1.78, 0.42], [1.8, 0.12]], 0.09, 0.015), Y, [x, 0, 0]);
-    freeze(t);
+    const dz = o.dz || 0, ax = o.armX || 1; for (const x of [-0.15 - 0.35 * ax, -0.15 + 0.35 * ax]) mesh(t, sideProfile([[0.3, 0.12], [0.55, 0.85], [0.95, 1.05], [1.25, 0.95], [1.4, 0.4], [1.78, 0.42], [1.8, 0.12]], 0.09, 0.015), Y, [x, 0, dz]);
+    if (sub) freeze(t, -1); else freeze(t);
     // ---- strela: bukilgan quti kesimli to'sin
-    const boom = this.boom = new THREE.Group(); boom.position.set(-0.15, 0.75, 1.05); t.add(boom);
+    const boom = this.boom = new THREE.Group(); boom.position.set(-0.15, 0.75, 1.05 + dz); boom.scale.x = ax; t.add(boom);
     const crv = (pts, n = 28) => new THREE.SplineCurve(pts.map(p => new THREE.Vector2(...p))).getPoints(n).map(v => [v.x, v.y]);
     const top = crv([[-0.12, 0.26], [0.9, 0.62], [1.9, 1.0], [2.75, 1.13], [3.7, 0.98], [4.8, 0.62], [5.62, 0.24]]), bot = crv([[5.7, -0.2], [4.7, 0.12], [3.6, 0.44], [2.7, 0.54], [1.9, 0.36], [0.9, -0.05], [-0.1, -0.27]]);
     mesh(boom, sideProfile([[-0.3, 0], ...top, [5.82, 0], ...bot], 0.5, 0.035), Y);
@@ -534,7 +563,7 @@ export class Excavator extends Vehicle {
     }
     for (const z of [0.7, 1.7, 3.6, 4.7]) box(boom, [0.42, 0.03, 0.05], [0, z < 1 ? 0.58 : z < 2 ? 0.96 : z < 4 ? 1.03 : 0.69, z], MAT.steelDark, false);
     cyl(boom, 0.14, 0.14, 0.78, [0, 0, 0], MAT.steelDark, [0, 0, Math.PI / 2], 18); cyl(boom, 0.09, 0.09, 0.72, [0, 0.62, 2.5], MAT.steelDark, [0, 0, Math.PI / 2], 14); cyl(boom, 0.07, 0.07, 0.4, [0, 1.26, 2.63], MAT.steelDark, [0, 0, Math.PI / 2], 12, false);
-    freeze(boom);
+    if (sub) freeze(boom, o.kit ? kid.boom : -1); else { kid.boom = FRZ.next(); freeze(boom); }
     // ---- dasta
     const stick = this.stick = new THREE.Group(); stick.position.set(0, 0, 5.6); boom.add(stick);
     mesh(stick, sideProfile([[-0.78, 0.34], [-0.7, 0.56], [-0.5, 0.6], [0.5, 0.52], [1.65, 0.32], [2.9, 0.16], [3.08, 0.06], [3.08, -0.1], [2.9, -0.18], [1.6, -0.24], [0.4, -0.3], [-0.1, -0.24], [-0.35, 0.0]], 0.4, 0.035), Y);
@@ -545,7 +574,7 @@ export class Excavator extends Vehicle {
     }
     cyl(stick, 0.1, 0.1, 0.6, [0, 0, 0], MAT.steelDark, [0, 0, Math.PI / 2], 16); cyl(stick, 0.07, 0.07, 0.46, [0, 0.48, -0.6], MAT.steelDark, [0, 0, Math.PI / 2], 12, false); cyl(stick, 0.06, 0.06, 0.34, [0, 0.64, 0.6], MAT.steelDark, [0, 0, Math.PI / 2], 12, false);
     cyl(stick, 0.065, 0.065, 0.62, [0, 0, 2.45], MAT.steelDark, [0, 0, Math.PI / 2], 14, false);
-    freeze(stick);
+    if (sub) freeze(stick, o.kit ? kid.stick : -1); else { kid.stick = FRZ.next(); freeze(stick); }
     // ---- cho'mich: egri tub, yon plitalar, tishlar
     const bk = this.bucket = new THREE.Group(); bk.position.set(0, 0, 2.95); stick.add(bk);
     const out = crv([[-0.22, -0.16], [-0.2, 0.06], [0.02, 0.24], [0.42, 0.29], [0.86, 0.2], [1.2, 0.02], [1.46, -0.17]], 20), inn = out.map(([z, y], k) => { const a = out[Math.max(0, k - 1)], b = out[Math.min(out.length - 1, k + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [z + (b[1] - a[1]) / l * 0.05, y - (b[0] - a[0]) / l * 0.05]; }).reverse();
@@ -560,7 +589,7 @@ export class Excavator extends Vehicle {
     for (let k = 0; k < 5; k++) mesh(bk, sideProfile([[1.36, -0.03], [1.46, -0.03], [1.74, -0.34], [1.7, -0.37], [1.4, -0.2]], 0.11, 0.012), MAT.steelDark, [-0.52 + k * 0.26, 0, 0]);
     cyl(bk, 0.085, 0.085, 0.84, [0, 0, 0], MAT.steelDark, [0, 0, Math.PI / 2], 14); cyl(bk, 0.06, 0.06, 0.78, [0, 0.31, -0.18], MAT.steelDark, [0, 0, Math.PI / 2], 12, false);
     this.content = mesh(bk, heapGeo(0.585, 0.6, 0.58, 90, 3), MAT.sand, [0, -0.17, 0.66]); this.content.userData.keep = true;
-    freeze(bk);
+    if (sub) freeze(bk, o.kit ? kid.bk : -1); else { kid.bk = FRZ.next(); freeze(bk); }
     this.tip = anchor(bk, [0, -0.15, 1.48]); this.heel = [anchor(bk, [0, 0.27, 0.45]), anchor(bk, [0, 0.12, 1.05])];
     // cho'mich richaglari (to'rt zvenoli): P — dastadagi sharnir, Q — cho'mich qulog'i, J — silindr uchi
     this.jnt = anchor(stick, [0, 0.4, 2.8]);
@@ -569,8 +598,8 @@ export class Excavator extends Vehicle {
     this.jpin = cyl(stick, 0.06, 0.06, 0.6, [0, 0, 0], MAT.steelDark, [0, 0, Math.PI / 2], 12, false);
     // gidravlika
     this.hyds = [
-      new Hyd(t, anchor(t, [-0.52, 0.32, 1.62]), anchor(boom, [-0.35, 0.62, 2.5]), 0.115, 0.065, 0.6),
-      new Hyd(t, anchor(t, [0.22, 0.32, 1.62]), anchor(boom, [0.35, 0.62, 2.5]), 0.115, 0.065, 0.6),
+      new Hyd(t, anchor(t, [-0.15 - 0.37 * ax, 0.32, 1.62 + dz]), anchor(boom, [-0.35, 0.62, 2.5]), 0.115, 0.065, 0.6),
+      new Hyd(t, anchor(t, [-0.15 + 0.37 * ax, 0.32, 1.62 + dz]), anchor(boom, [0.35, 0.62, 2.5]), 0.115, 0.065, 0.6),
       new Hyd(boom, anchor(boom, [0, 1.26, 2.63]), anchor(stick, [0, 0.48, -0.6]), 0.125, 0.07, 0.62),
       new Hyd(stick, anchor(stick, [0, 0.64, 0.6]), this.jnt, 0.1, 0.06, 0.62)
     ];
@@ -594,23 +623,23 @@ export class Excavator extends Vehicle {
     const slope = (hf - hb) / (2 * this.halfL);
     const towed = (this.towSpd || 0) > 0.2; this.towSpd = 0;
     const wMul = waterDrag(this, s, dt, towed); if (wMul === 1) this.sink = Math.max(0, this.sink - dt * 0.6);
-    this.spd = lerp(this.spd, thr * 3.5 * (1 - 0.5 * s.mud) * (1 - clamp(slope * Math.sign(thr), 0, 0.6)) * wMul * (1 - 0.5 * this.sink), 1 - Math.exp(-3 * dt));
-    const yr = -turn * 0.75;
+    this.spd = lerp(this.spd, thr * 3.5 * this.kSpd * (1 - 0.5 * s.mud) * (1 - clamp(slope * Math.sign(thr), 0, 0.6)) * wMul * (1 - 0.5 * this.sink), 1 - Math.exp(-3 * dt));
+    const yr = -turn * 0.75 * this.kTrn;
     this.yaw += yr * dt;
     this.vx = fx * this.spd; this.vz = fz * this.spd; this.x += this.vx * dt; this.z += this.vz * dt;
-    for (let i = 0; i < 2; i++) { const sd = i ? 1 : -1; const m = this.beltMats[i]; const d = (this.spd + sd * -yr * 1.25) * dt / 0.22; m.map.offset.x += d; m.normalMap.offset.x += d; }
+    for (let i = 0; i < 2; i++) { const sd = i ? 1 : -1; const m = this.beltMats[i]; const d = (this.spd + sd * -yr * 1.25 * this.S) * dt / 0.22 / this.S; m.map.offset.x += d; m.normalMap.offset.x += d; }
     this.place(dt);
     this.trackMarks();
     this.thr = Math.min(1, Math.abs(thr) + Math.abs(turn) * 0.6);
     this.arm = 0; this.dBucket = this.dStick = 0;
     this.hydraulics(dt, inp || {});
-    if (this.arm && Math.random() < 0.3 + 0.4 * this.lug) { this.turret.localToWorld(tA.set(-0.72, 1.7, -2.2)); const c = 0.3 - 0.18 * this.lug; puff(tA.x, tA.y, tA.z, 0, 1.3, 0, [c, c, c], 1.4 + this.lug, -0.05); }
+    if (this.arm && Math.random() < 0.3 + 0.4 * this.lug) { this.turret.localToWorld(tA.set(...this.exh[Math.floor(Math.random() * this.exh.length)])); const c = 0.3 - 0.18 * this.lug; puff(tA.x, tA.y, tA.z, 0, 1.3, 0, [c, c, c], 1.4 + this.lug, -0.05); }
   }
   place(dt, snap) { super.place(dt, snap); this.base = [this.group.position.y, this.group.rotation.x, this.group.rotation.z]; if (this.sw) this.applyBody(); }
   /** Tayanib ko'tarilish (jack) va chayqalishni korpusga qo'yish */
   applyBody() {
     const [y, rx, rz] = this.base, c = Math.cos(this.swing), n = Math.sin(this.swing), j = this.jack, s = this.sw;
-    this.group.position.y = y + Math.sin(j) * (Math.abs(c) * 1.95 + Math.abs(n) * 1.3);
+    this.group.position.y = y + Math.sin(j) * (Math.abs(c) * 1.95 + Math.abs(n) * 1.3) * this.S;
     this.group.rotation.x = rx - j * c - (s.p * c - s.r * n); this.group.rotation.z = rz + j * n + s.p * n + s.r * c;
   }
   pose() { this.applyBody(); this.applyArm(); this.group.updateMatrixWorld(true); this.tip.getWorldPosition(tA); return tA; }
@@ -620,15 +649,15 @@ export class Excavator extends Vehicle {
   /** Gidravlika: silindrlar yumshoq tezlanadi va to'xtaydi; bir nechta harakat nasos oqimini bo'lishadi; og'ir yuk va uzoq qulochda sekin;
    *  tishlar yerga botganda qarshilik; strela pastga bosilsa va yer qattiq bo'lsa — mashinaning oldi ko'tariladi */
   hydraulics(dt, inp) {
-    const W = this.W, p0 = this.pose(), px = p0.x, py = p0.y, pz = p0.z, th0 = terrainH(px, pz), pen = Math.max(0, th0 - py), hd = pen > 0.03 ? land.hardAt(px, pz) : 0;
-    const M = this.liftT(), reach = Math.hypot(px - this.x, pz - this.z), heavy = clamp(1.12 - M * reach / 42, 0.28, 1), use = Math.abs(inp.boom || 0) + Math.abs(inp.stick || 0) + Math.abs(inp.bucket || 0), fl = use > 1 ? 1 / (1 + 0.28 * (use - 1)) : 1;
-    const dg = 1 / (1 + Math.min(pen, 1) * (0.5 + 2.4 * hd)), bm = inp.boom || 0;
-    const want = [(inp.swing || 0) * 1.0 * (pen > 0.25 ? 0.12 : 1), bm * (bm > 0 ? 0.52 * heavy : 0.62) * fl, (inp.stick || 0) * 0.78 * fl * dg * (inp.stick < 0 ? 0.4 + 0.6 * heavy : 1), (inp.bucket || 0) * 1.25 * fl * dg], w1 = W[1], w0 = W[0];
-    const iner = 1 + M * 0.12 + reach * 0.05, ka = [2.6 / iner, 5.5, 7, 9], kb = [4.2 / iner, 8, 10, 13];
+    const S = this.S, S3 = this.S3, rt = this.rate, W = this.W, p0 = this.pose(), px = p0.x, py = p0.y, pz = p0.z, th0 = terrainH(px, pz), pen = Math.max(0, th0 - py), hd = pen > 0.03 ? land.hardAt(px, pz) : 0;
+    const M = this.liftT(), reach = Math.hypot(px - this.x, pz - this.z), heavy = clamp(1.12 - M * reach / (42 * S3 * S), 0.28, 1), use = Math.abs(inp.boom || 0) + Math.abs(inp.stick || 0) + Math.abs(inp.bucket || 0), fl = use > 1 ? 1 / (1 + 0.28 * (use - 1)) : 1;
+    const dg = 1 / (1 + Math.min(pen / S, 1) * (0.5 + 2.4 * hd)), bm = inp.boom || 0;
+    const want = [(inp.swing || 0) * 1.0 * (pen > 0.25 * S ? 0.12 : 1) * rt, rt * bm * (bm > 0 ? 0.52 * heavy : 0.62) * fl, rt * (inp.stick || 0) * 0.78 * fl * dg * (inp.stick < 0 ? 0.4 + 0.6 * heavy : 1), rt * (inp.bucket || 0) * 1.25 * fl * dg], w1 = W[1], w0 = W[0], w2 = W[2];
+    const Mn = M / S3, iner = (1 + Mn * 0.12 + reach / S * 0.05) * Math.max(0.6, Math.sqrt(S)), ka = [2.6 / iner, 5.5, 7, 9], kb = [4.2 / iner, 8, 10, 13];
     for (let i = 0; i < 4; i++) { const t = want[i]; W[i] += (t - W[i]) * (1 - Math.exp(-(Math.abs(t) < Math.abs(W[i]) ? kb[i] : ka[i]) * dt)); if (!t && Math.abs(W[i]) < 0.003) W[i] = 0; }
     this.lug = lerp(this.lug, clamp((use > 0 ? (1 - dg) + (1 - heavy) * (bm > 0 ? 1 : 0.3) : 0), 0, 1), 1 - Math.exp(-5 * dt));
     // korpus chayqalishi
-    const s = this.sw; s.vp += (-120 * s.p - 8 * s.vp) * dt + (W[1] - w1) * 0.06 * (1 + M * 0.12); s.vr += (-120 * s.r - 8 * s.vr) * dt + (W[0] - w0) * 0.035; s.p = clamp(s.p + s.vp * dt, -0.03, 0.03); s.r = clamp(s.r + s.vr * dt, -0.03, 0.03);
+    const s = this.sw; s.vp += (-120 * s.p - 5.5 * s.vp) * dt + (W[1] - w1) * 0.6 * (1 + Mn * 0.12) + (W[2] - w2) * 0.16 * (1 + Mn * 0.1); s.vr += (-120 * s.r - 5.5 * s.vr) * dt + (W[0] - w0) * 0.34 * (1 + Mn * 0.06); s.p = clamp(s.p + s.vp * dt, -0.03, 0.03); s.r = clamp(s.r + s.vr * dt, -0.03, 0.03);
     const oB = this.boomA, oS = this.stickA, oK = this.bucketA;
     const lim = (v, d, a, b, i) => { const n = v + d; if (n < a || n > b) { W[i] = 0; return clamp(n, a, b); } return n; };
     this.swing += W[0] * dt; this.boomA = lim(this.boomA, W[1] * dt, -0.72, 1.08, 1); this.stickA = lim(this.stickA, W[2] * dt, 0.45, 2.6, 2); this.bucketA = lim(this.bucketA, W[3] * dt, -0.45, 2.7, 3);
@@ -636,24 +665,26 @@ export class Excavator extends Vehicle {
     this.grading = false;
     if (this.auto && inp.stick && !bm) {
       let q = this.pose(); const dy = this.holdY - q.y;
-      if (q.y - this.holdY < 0.9 && dy < 0.9) {
-        const b0 = this.boomA, lo = clamp(this.boomA + clamp(dy / Math.max(2, Math.hypot(q.x - this.x, q.z - this.z) - 0.4), -0.7 * dt, 0.7 * dt), -0.72, 1.08); this.boomA = lo; W[1] = 0;
+      if (q.y - this.holdY < 0.9 * S && dy < 0.9 * S) {
+        const b0 = this.boomA, lo = clamp(this.boomA + clamp(dy / Math.max(2 * S, Math.hypot(q.x - this.x, q.z - this.z) - 0.4 * S), -0.7 * dt, 0.7 * dt), -0.72, 1.08); this.boomA = lo; W[1] = 0;
         if (!inp.bucket) this.bucketA = clamp(this.bucketA + (this.boomA - b0) - (this.stickA - oS), -0.45, 2.7);
         this.grading = Math.abs(dy) < 0.15;
       }
     }
     // cho'mich orqaga ag'darilib ketmasin: og'zi yuqoriga qaragan holatda ushlab turiladi
-    { const mx = 3.55 + this.boomA - this.stickA; if (this.bucketA > mx && W[3] >= 0 && (this.load > 0.02 || this.stoneIn)) { this.bucketA = Math.max(-0.45, mx); W[3] = 0; } }
+    { const mx = 3.55 + this.boomA - this.stickA; if (this.bucketA > mx && W[3] >= 0 && (this.load > 0.02 * this.cap || this.stoneIn)) { this.bucketA = Math.max(-0.45, mx); W[3] = 0; } }
     // tayanib ko'tarilgan bo'lsa — o'z og'irligi bilan qaytadi
     const j0 = this.jack; if (this.jack > 0) this.jack = Math.max(0, this.jack - dt * (bm < 0 ? 0.02 : 0.45));
     let p = this.pose(), it = 0;
-    const flo = q => { const h = terrainH(q.x, q.z), k = land.idx(q.x, q.z), hv = land.hard(k), ls = Math.max(0, land.H[k] - land.V[k]); return Math.max(baseH(q.x, q.z) - 0.12, h - (hv > 0.8 ? 0.16 : hv > 0.3 ? 0.32 : 0.6 + Math.min(1, ls))); };
-    const under = p => { let u = flo(p) - p.y; for (const q of this.heel) { q.getWorldPosition(tB); const k = land.idx(tB.x, tB.z); u = Math.max(u, terrainH(tB.x, tB.z) - 0.1 - 0.35 * Math.min(1, Math.max(0, land.H[k] - land.V[k])) - tB.y); } return u; };
+    const flo = q => { const h = terrainH(q.x, q.z), k = land.idx(q.x, q.z), hv = land.hard(k), ls = Math.max(0, land.H[k] - land.V[k]); return Math.max(baseH(q.x, q.z) - 0.12, h - S * (hv > 0.8 ? 0.16 : hv > 0.3 ? 0.32 : 0.6 + Math.min(1, ls))); };
+    const under = p => { let u = flo(p) - p.y; for (const q of this.heel) { q.getWorldPosition(tB); const k = land.idx(tB.x, tB.z); u = Math.max(u, terrainH(tB.x, tB.z) - 0.1 * S - 0.35 * S * Math.min(1, Math.max(0, land.H[k] - land.V[k])) - tB.y); } return u; };
     const press = bm < 0 && W[1] < -0.02;
     if (press) while (under(p) > 0.004 && this.jack < 0.14 && it++ < 14) { this.jack += 0.002 + Math.min(0.006, dt * 0.25); p = this.pose(); }
-    it = 0; while (under(p) > 0.01 && it++ < 60 && this.boomA < 1.08) { this.boomA += 0.006; if (W[1] < 0) W[1] = 0; p = this.pose(); }
+    const wh = W[1]; it = 0; while (under(p) > 0.01 && it++ < 60 && this.boomA < 1.08) { this.boomA += 0.006; if (W[1] < 0) W[1] = 0; p = this.pose(); }
+    // cho'mich yerga tekkan zarb: mashina oldi sapchiydi, ovoz va chang chiqadi
+    if (wh < -0.16 && it > 0 && !(this.hitT > 0)) { const q = clamp(-wh * 1.7, 0.25, 1); s.vp -= q * 0.17; this.hitT = 0.5; if (this.onThud) this.onThud(q); for (let i = 0; i < 9 * q; i++) puff(p.x + (Math.random() - 0.5) * 1.6, p.y + 0.15, p.z + (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6, 0.5 + Math.random() * 0.6, (Math.random() - 0.5) * 1.6, COL.dust, 1.5, -0.02); } this.hitT = Math.max(0, (this.hitT || 0) - dt);
     this.pressing = this.jack > 0.012 && press;
-    if (this.pressing && (this.tampT = (this.tampT || 0) + dt) > 0.25) { this.tampT = 0; land.press(p.x, p.z, 0.8, 1.3); }
+    if (this.pressing && (this.tampT = (this.tampT || 0) + dt) > 0.25) { this.tampT = 0; land.press(p.x, p.z, 0.8 * S, 1.3); }
     if (j0 > 0.03 && this.jack === 0 && this.onThud) this.onThud(Math.min(1, 0.4));
     this.dBucket = this.bucketA - oK; this.dStick = this.stickA - oS; void oB;
     this.arm = use + Math.abs(inp.swing || 0) > 0 ? 1 : 0;
@@ -662,10 +693,10 @@ export class Excavator extends Vehicle {
   /** Cho'mich bilan tekislash: to'la yoki orqasi bilan harakatlanayotgan cho'mich do'nglikni surib, chuqurga yoyadi */
   sweep(px, pz, p, dt) {
     const mx = p.x - px, mz = p.z - pz, l = Math.hypot(mx, mz); if (l < 0.002 || l > 1) return; const dx = mx / l, dz = mz / l, a = this.yaw + this.swing, fx = Math.sin(a), fz = Math.cos(a);
-    const out = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); if (!(out > 0.3 || side > 0.6 || this.load >= 0.93 || this.grading)) return; const lx = fz, lz = -fx, tx = p.x, ty = p.y, tz = p.z; let got = 0;
+    const out = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); if (!(out > 0.3 || side > 0.6 || this.load >= 0.93 * this.cap || this.grading)) return; const lx = fz, lz = -fx, tx = p.x, ty = p.y, tz = p.z; let got = 0;
     for (let i = -2; i <= 2; i++) {
-      const x = tx + lx * i * 0.27, z = tz + lz * i * 0.27, h = terrainH(x, z); if (h <= ty + 0.015) continue;
-      const g = land.remove(x, z, Math.min(h - ty, 0.35) * 0.3 * (l * 1.3 + 0.004) * (1 - 0.8 * land.hardAt(x, z)), 0.36); if (g > 0) { land.add(x + dx * 0.75, z + dz * 0.75, g, 0.5); got += g; }
+      const x = tx + lx * i * 0.27 * this.S, z = tz + lz * i * 0.27 * this.S, h = terrainH(x, z); if (h <= ty + 0.015) continue;
+      const g = land.remove(x, z, Math.min(h - ty, 0.35) * 0.3 * (l * 1.3 + 0.004) * (1 - 0.8 * land.hardAt(x, z)) * this.S ** 2, 0.36 * this.S); if (g > 0) { land.add(x + dx * 0.75 * this.S, z + dz * 0.75 * this.S, g, 0.5 * this.S); got += g; }
     }
     if (got > 0.002 && this.onSweep && Math.random() < 0.3) this.onSweep(tx + dx * 0.5, ty + 0.3, tz + dz * 0.5, dx, dz);
   }
@@ -680,7 +711,7 @@ export class Excavator extends Vehicle {
   updateVisual() {
     this.linkage(); for (const h of this.hyds) h.update();
     this.beltMats.forEach((m, i) => { const d = beltDist(m); this.chains[i].set(d); this.sprk[i].rotation.x = d / 0.37; this.idl[i].rotation.x = d / 0.37; });
-    this.updateCockpit(this._dt || 1 / 60);
+    this.updateCockpit(this._dt || 1 / 60); if (this.tickX) this.tickX(this._dt || 0);
   }
 }
 
@@ -827,11 +858,14 @@ export class Crane extends Vehicle {
     this.place(dt);
     this.arm = 0;
     if (inp && this.out > 0.95) {
-      this.swing += inp.swing * 0.7 * dt;
-      this.boomA = clamp(this.boomA + inp.boom * 0.4 * dt, 0.1, 1.35);
-      this.ext = clamp(this.ext + inp.tele * 1.8 * dt, 0, 9);
+      // uzun strela va og'ir yuk: burilish sekin boshlanadi va sekin to'xtaydi, korpus tayanchlarda bukiladi
+      const M = this.held ? this.held.t ?? STONE_T : 0, I = 1 + M * 0.09 + this.ext * 0.08, S = this.sv || (this.sv = {}), ds = this.servo('sw', inp.swing * 0.7, dt, 2.2 / I, 3 / I), db = this.servo('bm', inp.boom * 0.4 / (1 + (inp.boom > 0 ? M * 0.035 : 0)), dt, 3.4, 4.2); this.servo('te', inp.tele * 1.8, dt, 3, 5); this.servo('cb', inp.cable * 3.2 / (1 + (inp.cable < 0 ? M * 0.05 : 0)), dt, 4, 6);
+      const cs = Math.cos(this.swing), sn = Math.sin(this.swing); this.kick(0, (-db * cs + ds * 0.25 * sn) * 0.4 * (1 + M * 0.1), (ds * 0.25 * cs + db * sn) * 0.4 * (1 + M * 0.1)); if (this.rk) { this.rk.T[1] = -M * 0.0011 * cs; this.rk.T[2] = -M * 0.0011 * sn; }
+      this.swing += S.sw * dt;
+      this.boomA = clamp(this.boomA + S.bm * dt, 0.1, 1.35);
+      this.ext = clamp(this.ext + S.te * dt, 0, 9);
       const oc = this.cable;
-      this.cable = clamp(this.cable + inp.cable * 3.2 * dt, 1.2, 28);
+      this.cable = clamp(this.cable + S.cb * dt, 1.2, 28);
       this.drum.rotation.x += (this.cable - oc) * 2.5;
       this.arm = (inp.swing || inp.boom || inp.tele || inp.cable) ? 1 : 0;
     }

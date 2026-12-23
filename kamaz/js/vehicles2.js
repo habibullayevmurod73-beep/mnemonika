@@ -574,12 +574,13 @@ export class LogLoader extends Vehicle {
     this.grip = lerp(this.grip, this.closed ? 1 - 0.13 * this.held : 0, 1 - Math.exp(-6 * dt)); this.swayDyn(dt);
     if (inp) {
       const old = [this.swing, this.boomA, this.stickA];
-      this.swing += (inp.swing || 0) * 0.75 * dt;
-      this.boomA = clamp(this.boomA + (inp.boom || 0) * 0.45 * dt, -0.35, 1.2);
-      this.stickA = clamp(this.stickA + (inp.stick || 0) * 0.65 * dt, 0.35, 2.85);
-      this.rot += (inp.rot || 0) * 1.3 * dt;
+      const I = 1 + 0.25 * this.held, S = this.sv || (this.sv = {}), ds = this.servo('sw', (inp.swing || 0) * 0.75, dt, 2.6 / I, 4 / I), db = this.servo('bm', (inp.boom || 0) * 0.45, dt, 5 / I, 7), dk = this.servo('st', (inp.stick || 0) * 0.65, dt, 6, 9), cs = Math.cos(this.swing), sn = Math.sin(this.swing), e = db * 0.5 + dk * 0.15; this.servo('ro', (inp.rot || 0) * 1.3, dt, 6, 5);
+      this.kick(0, (-e * cs + ds * 0.26 * sn) * I, (ds * 0.26 * cs + e * sn) * I); this.swing += S.sw * dt;
+      this.boomA = clamp(this.boomA + S.bm * dt, -0.35, 1.2);
+      this.stickA = clamp(this.stickA + S.st * dt, 0.35, 2.85);
+      this.rot += S.ro * dt;
       this.applyArm(); this.gp.getWorldPosition(tA);
-      if (tA.y < terrainH(tA.x, tA.z) + 0.15 - this.held * 0.0) { [this.swing, this.boomA, this.stickA] = old; this.applyArm(); }
+      if (tA.y < terrainH(tA.x, tA.z) + 0.15 - this.held * 0.0) { [this.swing, this.boomA, this.stickA] = old; if (S.bm < -0.12) this.kick(0, 0.12); S.bm = S.st = S.sw = 0; this.applyArm(); }
       this.arm = (inp.swing || inp.boom || inp.stick || inp.rot) ? 1 : 0;
     } else this.applyArm();
     smoke(this, this.arm ? 1.5 : 1);

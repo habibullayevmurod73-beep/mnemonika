@@ -181,8 +181,9 @@ export class WheelLoader extends Vehicle {
     this.place(dt);
     const old = [this.lift, this.tilt]; this.arm = 0; this.dTilt = 0;
     if (inp) {
-      this.lift = clamp(this.lift + (inp.boom || 0) * 0.42 * dt, -0.52, 0.95);
-      this.tilt = clamp(this.tilt + (inp.bucket || 0) * 0.85 * dt, -1.05, 0.75);
+      const bo = inp.boom || 0, S = this.sv || (this.sv = {}), dl = this.servo('l', bo * 0.42 * (bo > 0 ? 1 - 0.32 * lr : 1), dt, 5 / (1 + 0.5 * lr), 7), dk = this.servo('t', (inp.bucket || 0) * 0.85, dt, 8, 11);
+      this.kick(0, -(dl * 0.38 + dk * 0.08) * (1 + 1.3 * lr)); const l1 = this.lift + S.l * dt, t1 = this.tilt + S.t * dt; this.lift = clamp(l1, -0.52, 0.95); this.tilt = clamp(t1, -1.05, 0.75);
+      if (l1 !== this.lift) { this.kick(0, S.l * 0.3 * (1 + lr)); S.l = 0; } if (t1 !== this.tilt) { if (Math.abs(S.t) > 0.3 && this.onStop) this.onStop(); this.kick(0, S.t * 0.05 * (1 + lr)); S.t = 0; }
       this.armOn = (inp.boom || inp.bucket) ? 1 : 0;
       // silkitish: tugma bilan yoki cho'michni tez oldinga-orqaga o'ynatib
       if (inp.dumpUp && this.shk <= 0) { this.shk = 0.7; this.shkN += 4; } const sg = Math.sign(inp.bucket || 0); this._tt += dt; if (sg && sg !== this._ts) { if (this._ts && this._tt < 0.6) this.shkN++; this._ts = sg; this._tt = 0; }
@@ -191,6 +192,8 @@ export class WheelLoader extends Vehicle {
     this.applyArm(); this.group.updateMatrixWorld(true); this.tip.getWorldPosition(tA);
     let it = 0;
     while (tA.y < baseH(tA.x, tA.z) - 0.25 && it++ < 30 && this.lift < 0.95) { this.lift += 0.01; this.applyArm(); this.group.updateMatrixWorld(true); this.tip.getWorldPosition(tA); }
+    // strela pastga bosilsa — oldi ko'tariladi; yuk oldinga og'diradi
+    if (this.rk) { const T = this.rk.T, pr = inp && inp.boom < 0 && it > 0 ? 0.075 : 0; T[1] = lerp(T[1], pr - 0.013 * lr * (1 + Math.max(0, this.lift)), 1 - Math.exp(-6 * dt)); T[0] = -0.03 * lr; }
     this.dTilt = this.tilt - old[1];
     this.arm = this.armOn;
     smoke(this, this.armOn ? 1.5 : 1);
@@ -329,7 +332,7 @@ export class Forklift extends Vehicle {
     this.place(dt);
     const old = this.forkH; if (inp) this.mt = clamp(this.mt + (inp.bucket || 0) * 0.16 * dt, -0.08, 0.2); this.mast.rotation.x = -this.mt;
     { const f = this.vf; this.decel = lerp(this.decel, ((this._vf ?? f) - f) / Math.max(dt, 1e-3), 0.2); this._vf = f; }
-    if (inp) this.forkH = clamp(this.forkH + (inp.boom || 0) * 0.8 * dt, 0.12, 3.6);
+    if (inp) { const M = this.held ? this.held.t ?? 2.5 : 0, d = this.servo('f', (inp.boom || 0) * 0.8 / (1 + 0.12 * M), dt, 5, 8); this.kick(-d * 0.12, -d * 0.03 * (1 + M)); this.forkH = clamp(this.forkH + this.sv.f * dt, 0.12, 3.6); if (this.rk) this.rk.T[1] = -0.006 * M; }
     this.forkV = (this.forkH - old) / Math.max(dt, 1e-4); this.arm = Math.abs(this.forkV) > 0.01 || (inp && inp.bucket) ? 1 : 0;
     this.car.position.y = this.forkH; this.inner.position.y = Math.max(0, this.forkH - 1.3) * 0.5 + Math.max(0, this.forkH - 2.4) * 0.5;
     smoke(this, 0.6);
@@ -443,7 +446,7 @@ export class ArticulatedHauler extends Vehicle {
     this.art = lerp(this.art, this.steer * 1.1, 1 - Math.exp(-6 * dt)); this.applyArt();
     this.place(dt);
     this.tipBed(dt, inp, 0.38, 0.55, 1.0);
-    this.bed.rotation.x = -this.bedA;
+    this.bed.rotation.x = -this.bedA - this.bedB(dt);
     smoke(this, this.arm ? 1.5 : 1);
   }
   updateVisual() { this.bedF.update(); this.dumpHyd.update(); this.dumpHyd2.update(); runWipers(this.wipers, this.wst, this._dt || 1 / 60, 2.4); }

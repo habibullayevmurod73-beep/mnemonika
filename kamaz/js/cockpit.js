@@ -1,5 +1,6 @@
 /* Kabina ichi: asboblar paneli, rul, pedallar, richaglar, "dvornik"lar — barchasi boshqaruvga qarab harakatlanadi */
 import { THREE, G, MAT, clamp, lerp, box, rbox, cyl, mesh } from './core.js';
+import { KIT } from './kit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* ---------- Ichki materiallar ---------- */
@@ -107,8 +108,14 @@ export function screen(parent, w, h, pos, rot, draw) {
 
 /* ---------- Statik qismlarni birlashtirish (tezlik uchun) ---------- */
 /** parent ning bevosita (bolasiz, harakatlanmaydigan) mesh bolalarini material bo'yicha bitta meshga birlashtiradi */
-export function freeze(parent) {
-  parent.updateMatrix();
+let FZ = 0; const MN = new Map(); const matName = m => { if (!MN.size) for (const k in MAT) MN.set(MAT[k], k); return MN.get(m) || ''; };
+/** skip: yangi texnika KIT raqamlarini siljitmasin; kid: boshqa mashinaning tayyor detallari (o'sha shakl bo'lsa) */
+export const FRZ = { skip: false, next: () => FZ };
+export function freeze(parent, kid) {
+  parent.updateMatrix(); const id = kid ?? (FRZ.skip ? -1 : FZ++), L0 = parent.children.filter(ch => ch.isMesh && !ch.children.length && !ch.userData.keep && ch.material !== MAT.mirror && !ch.isInstancedMesh && !ch.isSkinnedMesh);
+  if (window.__kitDump) window.__kitDump(id, L0, matName);
+  // Blender'da tayyorlangan mayda detallar: payvand choki, boltlar, yumaloqlangan qirralar (tools/kit.py)
+  const kt = KIT.parts[id]; if (kt && kt.n === L0.length) { for (const [i, g] of kt.rep) { const o = L0[i]; o.geometry = g; } for (const [mn, g] of kt.add) if (MAT[mn]) { const m = new THREE.Mesh(g, MAT[mn]); m.receiveShadow = true; m.userData.keep = true; m.userData.far = 60; KIT.lod.push(m); parent.add(m); } }
   const buckets = new Map();
   for (const ch of [...parent.children]) {
     if (!ch.isMesh || ch.children.length || ch.userData.keep || ch.material === MAT.mirror || ch.isInstancedMesh || ch.isSkinnedMesh) continue;

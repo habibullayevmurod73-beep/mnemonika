@@ -1,7 +1,9 @@
 /* Og'ir texnika uchun umumiy qismlar: bo'g'inli gusenitsa, protektorli karyer shinasi, qiya oynali kabina, shlanglar, panjaralar */
-import { THREE, MAT, box, rbox, cyl, mesh, sideProfile } from './core.js';
+import { THREE, clamp, MAT, box, rbox, cyl, mesh, sideProfile } from './core.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { IM } from './cockpit.js';
+import { KIT } from './kit.js';
+import { terrainH } from './world.js';
 
 const bx = (s, p, r) => { const g = new THREE.BoxGeometry(...s); if (r) g.rotateX(r); g.translate(...p); return g; };
 
@@ -27,8 +29,15 @@ export class TrackChain {
     this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.userData.keep = true; this.mesh.position.x = x; parent.add(this.mesh);
     this.m = new THREE.Matrix4(); this.last = null; this.set(0);
   }
+  /** Zanjirning pastki qismi yer shakliga moslashadi: 9 nuqtada yer balandligi o'lchanadi */
+  conform() {
+    const P = this.mesh.parent, x = this.mesh.position.x; P.updateWorldMatrix(true, false); const e = P.matrixWorld.elements, key = e[12] * 7 + e[13] * 31 + e[14] * 3 + e[8] * 11 + e[9] * 40 + e[1] * 40; if (this.key === key) return false; this.key = key;
+    if (!this.dy) { let y = 1e9; for (const q of this.pts) y = Math.min(y, q[1]); this.y0 = y; const z = this.pts.filter(q => q[1] < y + 0.012).map(q => q[0]); this.z0 = Math.min(...z); this.z1 = Math.max(...z); this.dy = new Float32Array(9); let t0 = 1e9, t1 = -1e9, yt = -1e9; for (const q of this.pts) { yt = Math.max(yt, q[1]); t0 = Math.min(t0, q[0]); t1 = Math.max(t1, q[0]); } this.yt = yt; this.t0 = t0; this.t1 = t1; }
+    for (let i = 0; i < 9; i++) { const z = this.z0 + (this.z1 - this.z0) * i / 8, wx = e[0] * x + e[8] * z + e[12], wy = e[1] * x + e[9] * z + e[13], wz = e[2] * x + e[10] * z + e[14]; this.dy[i] += (clamp(terrainH(wx, wz) - wy, -0.055, 0.075) - this.dy[i]) * 0.35; } return true;
+  }
   set(s) {
-    if (this.last === s) return; this.last = s;
+    const cf = this.conform(); if (this.last === s && !cf) return; const mv = this.last === null ? 0 : s - this.last; this.sg = (this.sg || 0) * 0.9 + clamp(Math.abs(mv) * 0.25, 0, 0.012); this.last = s;
+    const { dy, y0, z0, z1, yt, t0, t1 } = this;
     const { L, p, n, acc, pts, m } = this, N = pts.length; let j = 0;
     const off = ((s % p) + p) % p;
     for (let i = 0; i < n; i++) {
@@ -37,7 +46,9 @@ export class TrackChain {
       // yo'nalish: ikki tomondagi nuqtalar bo'yicha (burilishda silliq)
       let k = j, k2 = j; while (acc[k] > d - p / 2 && k > 0) k--; while (k2 < N && acc[k2] < d + p / 2) k2++;
       const A = pts[k], C = pts[k2 % N]; const ph = Math.atan2(-(C[1] - A[1]), C[0] - A[0]);
-      m.makeRotationX(ph); m.setPosition(0, a[1] + (b[1] - a[1]) * t, a[0] + (b[0] - a[0]) * t); this.mesh.setMatrixAt(i, m);
+      m.makeRotationX(ph); let Y = a[1] + (b[1] - a[1]) * t; const Z = a[0] + (b[0] - a[0]) * t;
+      if (Y < y0 + 0.3) { const f = clamp((Z - z0) / (z1 - z0), 0, 1) * 8, q = Math.min(7, f | 0); Y += (dy[q] + (dy[q + 1] - dy[q]) * (f - q)) * (1 - (Y - y0) / 0.3); } else if (Y > yt - 0.25) { const f = (Z - t0) / (t1 - t0); Y -= (0.022 + this.sg * Math.sin(Z * 5 + s * 9)) * Math.max(0, 1 - (yt - Y) / 0.25) * 4 * f * (1 - f); }   // tepa qismi osilib, yurganda silkinadi
+      m.setPosition(0, Y, Z); this.mesh.setMatrixAt(i, m);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
   }
@@ -97,9 +108,13 @@ export function heavyWheel(r, w, { side = 1, dual = false, rimMat = MAT.yellow, 
 const dbl = new Map();
 function doubled(m) { if (!dbl.has(m)) { const c = m.clone(); c.side = THREE.DoubleSide; dbl.set(m, c); } return dbl.get(m); }
 
+const FIT0 = new THREE.CylinderGeometry(1.4, 1.4, 4, 8);
 /** Egri shlang / quvur */
 export function hose(parent, pts, r = 0.022, mat = MAT.black, cast = false) {
-  const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))); return mesh(parent, new THREE.TubeGeometry(c, pts.length * 6, r, 7), mat, [0, 0, 0], [0, 0, 0], cast);
+  const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), hy = r > 0.015 && r < 0.037 && (mat === MAT.black || mat === MAT.red || mat === MAT.blue);
+  // gidravlik shlang: ikki uchida siqilgan gaykali uchlik
+  if (hy) for (const e of [0, 1]) { const m = new THREE.Mesh(KIT.k.fitting || FIT0, MAT.steel), t = c.getTangent(e).multiplyScalar(e ? -1 : 1); m.scale.setScalar(r); m.position.copy(c.getPoint(e)).addScaledVector(t, -r * 0.6); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), t); m.receiveShadow = true; parent.add(m); }
+  return mesh(parent, new THREE.TubeGeometry(c, pts.length * (hy ? 9 : 6), r, hy ? 11 : 7), hy && mat === MAT.black ? MAT.hose : mat, [0, 0, 0], [0, 0, 0], cast);
 }
 /** Quvurli tutqich (nuqtalar bo'ylab to'g'ri bo'laklar) */
 export function pipe(parent, pts, r = 0.02, mat = MAT.black, cast = false) {

@@ -4,6 +4,8 @@
    Ko'rinish: 40 m bo'laklar, masofaga qarab 0.5 / 1 / 2 / 4 m aniqlikda. */
 import { THREE, T, Q, scene, clamp, lerp, smooth, mulberry, TX, surf } from './core.js';
 
+import { STY } from './style.js';
+import { fineTex, uFine, FW, fineCenter, fineFlush, teeth, clods, smoothCut } from './fine.js';
 export const CELL = 0.5, HX = 320, HZ = 160;
 const NX = HX * 2 / CELL + 1, NZ = HZ * 2 / CELL + 1, NN = NX * NZ;
 const NX1 = HX * 2 + 1, NZ1 = HZ * 2 + 1;
@@ -15,13 +17,16 @@ const REPOSE = [0.8, 0.66, 0.72, 0.86, 0.84, 0.9];
 const D_TOP = 0.3, D_CLAY = 1.7;
 
 export const uWet = { value: 0 }, uSnow = { value: 0 };
+/** Joy ranglari: o't, tuproq, qum, qoya, loy tusi va qatlamlar (chastota, kuch, rejim; uch rang) */
+const c3 = (r, g, b) => ({ value: new THREE.Vector3(r, g, b) });
+export const uPl = { uTG: c3(1, 1, 1), uTD: c3(1, 1, 1), uTS: c3(1, 1, 1), uTR: c3(1, 1, 1), uTM: c3(1, 1, 1), uStr: c3(0, 0, 0), uSa: c3(1, 1, 1), uSb: c3(1, 1, 1), uSc: c3(1, 1, 1), uPB: { value: 0 } };
 
 export class Land {
   constructor() {
     this.H = new Float32Array(NN); this.S0 = new Float32Array(NN); this.B = new Float32Array(NN); this.V = new Float32Array(NN).fill(1e9);   // V — tegilmagan (qattiq) yerning usti
     this.M = new Uint8Array(NN); this.U = new Uint8Array(NN); this.P = new Uint8Array(NN); this.K = new Uint8Array(NN);
     this.sp = new Uint8Array(NX1 * NZ1 * 8);
-    this.wall = new Uint8Array(NN); this.wallL = [];
+    this.wall = new Uint8Array(NN); this.wallL = []; this.act = []; this.onSlide = null;
     this.area = CELL * CELL; this.lastMat = M_SOIL; this.ver = 0; this.chg = null; this.saveDirty = false;
     this.isLand = true; this.wetAt = null;
     // kesakli tuproq bir tekis yotmaydi: har katakda doimiy kichik notekislik
@@ -146,7 +151,7 @@ export class Land {
     if (vol <= 0) return 0; if (mat === M_SNOW) { if (this.E) this.addSnow(x, z, vol, rad); return 0; } let sum = 0; const lp = this.lump, am = mat === M_SAND ? 0.15 : 0.9, lw = k => 1 + am * (lp[k] / 256 - 0.5); this._cells(x, z, rad, (k, w) => { sum += w * lw(k); }); if (sum <= 0) return vol;
     const H = this.H, q = vol / sum / this.area;
     const bb = this._cells(x, z, rad, (k, w) => { const a = q * w * lw(k); if (a < 1e-5) return; if (a > 0.004 || !this.U[k]) this.M[k] = mat; this.U[k] = 1; H[k] += a; this.P[k] = this.P[k] * 0.6; });
-    this.relax(bb); return 0;
+    if (vol > 0.003) clods(x, z, Math.min(1.3, rad * 1.15), am * Math.min(1, 0.4 + vol * 4)); this.relax(bb, 3); return 0;
   }
   remove(x, z, vol, rad = 0.9) {
     if (this.E && this.snowAt(x, z) > 0.05) { const g = this.takeSnow(x, z, vol, rad); if (g > 0) { this.lastMat = M_SNOW; return g; } }
@@ -155,11 +160,11 @@ export class Land {
     if (sum <= 1e-5) return 0;
     this.lastMat = this.top(bk); let take = 0; const want = vol / this.area;
     const bb = this._cells(x, z, rad, (k, w) => { const h = H[k] - B[k]; if (h <= 0) return; const a = Math.min(h, want * Math.min(h, 1.5) * w / sum); H[k] -= a; if (H[k] < this.V[k]) this.V[k] = H[k]; take += a; if (a > 0.003) { this.U[k] = 1; this.P[k] = 0; } });
-    this.relax(bb); return take * this.area;
+    if (take > 0.002) teeth(x, z, rad); this.relax(bb, 3); return take * this.area;
   }
   /** Tuproq qulashi: uyum — tabiiy qiyalik burchagigacha, tegilmagan yer devori tikroq turadi */
-  relax(bb, iters = 5) {
-    let [i0, i1, j0, j1] = bb; const { H, S0, B, U, M, P, V } = this, wm = this.wallL.length ? this.wall : null;
+  relax(bb, iters = 5, live = null) {
+    let [i0, i1, j0, j1] = bb; const { H, S0, B, U, M, P, V } = this, sl = live && this.onSlide, wm = this.wallL.length ? this.wall : null;
     // nam tuproq tikroq turadi, suvga to'yingan loy esa oqib yoyiladi
     const wt = this.wetAt ? this.wetAt((i0 + i1) / 2 * CELL - HX, (j0 + j1) / 2 * CELL - HZ) : 0, rk = wt < 0.6 ? 1 + wt * 0.45 : lerp(1.27, 0.5, (wt - 0.6) / 0.4), wallK = wt > 0.75 ? 1 : 1.5, dmin = 0.64 * CELL * Math.min(rk, 1);
     const flow = (a, b) => {
@@ -167,7 +172,7 @@ export class Land {
       if (df < dmin) return;                                        // eng kichik qiyalik chegarasidan ham past
       const over = H[a] - S0[a], lim = (over > 0.03 && U[a] ? REPOSE[M[a]] * rk : wallK) * CELL; if (df <= lim) return;
       if (wm && wm[b]) return; const m = Math.min((df - lim) * 0.45, H[a] - B[a]); if (m <= 0) return;
-      const t = this.top(a); H[a] -= m; if (H[a] < V[a]) V[a] = H[a]; H[b] += m; if (m > 0.004) { U[a] = 1; U[b] = 1; M[b] = t; P[b] = 0; }
+      const t = this.top(a); if (sl && m > 0.006 && Math.random() < m * 5) sl((b % NX) * CELL - HX, Math.floor(b / NX) * CELL - HZ, (b % NX) - (a % NX), Math.floor(b / NX) - Math.floor(a / NX), m, t); H[a] -= m; if (H[a] < V[a]) V[a] = H[a]; H[b] += m; if (m > 0.004) { U[a] = 1; U[b] = 1; M[b] = t; P[b] = 0; }
       moved = true;
     };
     let moved = true;
@@ -176,6 +181,17 @@ export class Land {
       for (let j = j0; j <= j1; j++) for (let k = j * NX + i0, e = j * NX + i1; k <= e; k++) { flow(k, k + 1); flow(k, k + NX); }
     }
     this._mark(i0, i1 + 1, j0, j1 + 1);
+    // hali to'xtamagan ko'chki keyingi kadrlarda davom etadi (otval devori bor joyda emas)
+    if (live) { live[0] = i0; live[1] = i1; live[2] = j0; live[3] = j1; live[4] = moved ? live[4] - 1 : 0; }
+    else if (moved && !wm) { const q = this.act.find(q => q[0] <= i1 && q[1] >= i0 && q[2] <= j1 && q[3] >= j0); if (q) { if (q[1] - q[0] < 60 && q[3] - q[2] < 60) { q[0] = Math.min(q[0], i0); q[1] = Math.max(q[1], i1); q[2] = Math.min(q[2], j0); q[3] = Math.max(q[3], j1); } q[4] = 110; } else if (this.act.length < 10) this.act.push([i0, i1, j0, j1, 110]); }
+  }
+  /** G'ildirak va gusenitsa izi: yumshoq yoki nam yer botadi, siqilgan loy iz chetiga marza bo'lib chiqadi (hajm saqlanadi) */
+  rut(x, z, fx, fz, w, k = 1) {
+    const { H, B, U, P, K, M } = this, wet = this.wetAt ? this.wetAt(x, z) : 0, c0 = this.idx(x, z); if (K[c0]) return 0;
+    const mx = clamp((wet > 0.3 ? (wet - 0.3) * 0.3 : 0) + (U[c0] ? 0.075 * (1 - P[c0] / 330) : 0), 0, 0.24) * k * (M[c0] === M_GRAVEL && U[c0] ? 0.6 : 1); if (mx < 0.02) return 0;
+    const In = [], Out = []; let so = 0; const bb = this._rect(x, z, fx, fz, w + 1.5, -0.42, 0.42, (q, a) => { if (K[q]) return; if (Math.abs(a) <= w / 2 + 0.12) In.push(q); else { Out.push(q); so += H[q]; } }); if (!In.length || Out.length < 2) return 0;
+    const lv = so / Out.length - mx; let v = 0; for (const q of In) { const d = Math.min(H[q] - B[q] - 0.05, Math.max(0, H[q] - lv) * (0.35 + 0.3 * wet)); if (d > 0.001) { H[q] -= d; v += d; U[q] = 1; } }
+    if (v > 0) { const e = v / Out.length; for (const q of Out) { H[q] += e; if (e > 0.004) { if (!U[q]) M[q] = this.top(q); U[q] = 1; } } this._mark(...bb); } return v * this.area;
   }
   _rect(ex, ez, fx, fz, W, b0, b1, cb) {
     const lx = fz, lz = -fx, R = Math.hypot(W / 2, Math.max(-b0, b1)) + 0.1;
@@ -199,7 +215,7 @@ export class Land {
       const c = t * this.area; tot += c; bins[Math.min(nb - 1, Math.max(0, Math.floor((a + W / 2) / W * nb)))] += c;
     });
     this.block = nf ? blk / nf : 0;      // tig' yetolmagan o'rtacha chuqurlik (m)
-    if (tot > 0) { let m = 0; for (let i = 1; i < 5; i++) if (cnt[i] > cnt[m]) m = i; this.lastMat = m; this._mark(...bb); }
+    if (tot > 0) { let m = 0; for (let i = 1; i < 5; i++) if (cnt[i] > cnt[m]) m = i; this.lastMat = m; smoothCut(ex, ez, fx, fz, W, 0.45); this._mark(...bb); }
     return tot;
   }
   setWall(ex, ez, fx, fz, W, b0, b1) { this._rect(ex, ez, fx, fz, W, b0, b1, k => { this.wall[k] = 1; this.wallL.push(k); }); }
@@ -250,7 +266,8 @@ export class Land {
   heap(x0, x1, z0, z1, mat, fn) { this.each(x0, x1, z0, z1, (k, x, z) => { const h = fn(x, z); if (h > 0.02) { this.H[k] = this.S0[k] + h; this.M[k] = mat; this.U[k] = 1; } }); }
   volume(cx, cz, r) { let s = 0; const r2 = r * r; const i0 = Math.ceil((cx - r + HX) / CELL), i1 = Math.floor((cx + r + HX) / CELL), j0 = Math.ceil((cz - r + HZ) / CELL), j1 = Math.floor((cz + r + HZ) / CELL);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = i * CELL - HX - cx, dz = j * CELL - HZ - cz; if (dx * dx + dz * dz > r2) continue; const k = j * NX + i, d = this.H[k] - this.S0[k]; if (d > 0) s += d; } return s * this.area; }
-  update() {}
+  /** Tirik ko'chkilar: har kadr bir qadam sirg'aladi */
+  update() { for (let n = this.act.length - 1; n >= 0; n--) { const q = this.act[n]; this.relax(q, 1, q); if (q[4] <= 0) this.act.splice(n, 1); } }
   /* ---- Saqlash: dastlabki holatdan farq (IndexedDB) ---- */
   snapshot() { this.H1 = Float32Array.from(this.H); this.M1 = Uint8Array.from(this.M); this.U1 = Uint8Array.from(this.U); this.saveDirty = false; this._virgin(); }
   pack() { const d = new Int16Array(NN); for (let k = 0; k < NN; k++) d[k] = clamp(Math.round((this.H[k] - this.H1[k]) * 500), -32000, 32000); return { d, m: this.M.slice(), u: this.U.slice(), p: this.P.slice(), g: this.G, e: this.E ? Int16Array.from(this.E, e => clamp(Math.round(e * 500), -32000, 32000)) : null }; }
@@ -260,21 +277,33 @@ export class Land {
 /** Cho'mich, kuzov va otvaldagi yuk materiali (material turiga qarab) */
 export const LOAD_MAT = [['soil', 0xffffff, 1.5], ['sand', 0xffffff, 1.6], ['gravel', 0xffffff, 1.4], ['clay', 0xe8d9cc, 1.5], ['gravel', 0xd8c4ae, 2.1], ['plaster', 0xeef3fa, 1.2]].map(([set, color, m]) => surf(new THREE.MeshStandardMaterial({ color, roughness: 0.97 }), { set, m, k: 1 }));
 
+/** Karyerdagi eski g'ildirak izlari: 2 m oraliqli juft yo'l, chetlari ulanadigan tekstura (R,G — qiyalik, B — qorong'ilik) */
+let oldT = null; function oldTracks() {
+  if (oldT) return oldT; const S = Q.tex >= 1024 ? 2048 : 1024, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d', { willReadFrequently: true }), r = mulberry(404), m = S / 41; c.fillStyle = '#808080'; c.fillRect(0, 0, S, S); c.lineCap = 'butt';
+  for (let n = 0; n < 17; n++) {
+    const x0 = r() * S, y0 = r() * S, a = r() * 6.283, cu = (r() - 0.5) * 0.05, len = 14 + r() * 20, gap = n % 3 ? 1.95 : 2.4, w = n % 3 ? 0.34 : 0.5, dk = 0.35 + r() * 0.5, tr = n % 3 === 0;
+    for (const sd of [-1, 1]) { const path = new Path2D(); let x = x0, y = y0, h = a; for (let i = 0; i <= len * 2; i++) { const px = x - Math.sin(h) * sd * gap / 2 * m, py = y + Math.cos(h) * sd * gap / 2 * m; i ? path.lineTo(px, py) : path.moveTo(px, py); x += Math.cos(h) * m / 2; y += Math.sin(h) * m / 2; h += cu; }
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { c.save(); c.translate(ox, oy); const L = (W, g, al, d) => { c.setLineDash(d ? d.map(v => v * m) : []); c.lineWidth = W * m; c.strokeStyle = `rgba(${g},${g},${g},${al})`; c.stroke(path); }; L(w + 0.22, 160, dk * 0.6); L(w, 88, dk); L(w * 0.94, 40, dk, tr ? [0.07, 0.14] : [0.12, 0.13]); c.restore(); } }
+  }
+  const s = c.getImageData(0, 0, S, S).data, o = new Uint8Array(S * S * 4), H = (i, j) => s[(((j + S) % S) * S + (i + S) % S) * 4]; for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const p = (j * S + i) * 4, h = H(i, j); o[p] = clamp(128 + (H(i - 1, j) - H(i + 1, j)) * 0.62, 0, 255); o[p + 1] = clamp(128 + (H(i, j - 1) - H(i, j + 1)) * 0.62, 0, 255); o[p + 2] = clamp(h * 2, 0, 255); o[p + 3] = 255; }
+  oldT = new THREE.DataTexture(o, S, S); oldT.wrapS = oldT.wrapT = THREE.RepeatWrapping; oldT.minFilter = THREE.LinearMipmapLinearFilter; oldT.magFilter = THREE.LinearFilter; oldT.generateMipmaps = true; oldT.anisotropy = 8; oldT.needsUpdate = true; return oldT;
+}
+
 /* ---------------- Yer materiali ----------------
    10 material ikkita qatlamli teksturada: tA — rang + balandlik, tB — normal + xiralik + soya.
    Qatlamlar balandlik bo'yicha aralashadi (shag'al orasidan tuproq ko'rinadi), takror ko'rinmasligi uchun namuna siljitiladi, tik joyda yon proyeksiya ishlaydi. */
-export function makeLandMat() {
+export function makeLandMat(patch = false) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { tA: { value: TX.layA }, tB: { value: TX.layB }, tPuddle: { value: T.puddle }, uWet, uSnow });
+    Object.assign(sh.uniforms, { tA: { value: TX.layA }, tB: { value: TX.layB }, tPuddle: { value: T.puddle }, uWet, uSnow, tFine: { value: fineTex }, uFine, uPatch, tOld: { value: oldTracks() }, ...uPl }); const FW1 = (1 / FW).toFixed(8);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 splatA; attribute vec4 splatB; attribute vec4 splatC; varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec3 vWP; attribute vec4 snow; uniform float uSnow; varying float vSn;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 splatA; attribute vec4 splatB; attribute vec4 splatC; varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec3 vWP; attribute vec4 snow; uniform float uSnow; varying float vSn;' + (patch ? ' uniform sampler2D tFine; uniform vec4 uFine;' : ''))
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nfloat snD=max(0.,uSnow+snow.x); if(snD>0.02) objectNormal=normalize(objectNormal/max(objectNormal.y,0.2)-vec3(snow.y,0.,snow.z)*smoothstep(0.02,0.06,snD));')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y+=snD>0.02?snD+snow.w:0.; vSn=snD; vWP=vec3(position.x,transformed.y,position.z);')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y+=snD>0.02?snD+snow.w:0.; vSn=snD;' + (patch ? ` { vec2 fu=position.xz*${FW1}, fd=vec2(.07*${FW1},0.); float fh=(texture2D(tFine,fu+fd).r+texture2D(tFine,fu-fd).r+texture2D(tFine,fu+fd.yx).r+texture2D(tFine,fu-fd.yx).r)*.25; transformed.y+=(fh*255.-128.)*.001; }` : '') + ' vWP=vec3(position.x,transformed.y,position.z);')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvA=splatA; vB=splatB; vC=splatC;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        precision highp sampler2DArray; uniform sampler2DArray tA,tB; uniform sampler2D tPuddle; uniform float uWet; varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec3 vWP; varying float vSn;
+        precision highp sampler2DArray; uniform sampler2DArray tA,tB; uniform sampler2D tPuddle; uniform float uWet; varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec3 vWP; varying float vSn; uniform float uPB; uniform vec3 uTG,uTD,uTS,uTR,uTM,uStr,uSa,uSb,uSc; uniform sampler2D tFine,tOld; uniform vec4 uFine,uPatch; float gTr=0.; vec2 gFg=vec2(0.); vec3 gFc=vec3(0.);
         float gSn,gPud,gWet,gLoose,gStp,gAo,gRg; vec3 gDn,gCol; float gW; vec3 gNw; bool gX;
         // takrorsiz namuna: joyga qarab ikki xil siljitilgan nusxa aralashadi
         void smp(vec2 uv,float l,out vec4 a,out vec4 b){ float k=texture2D(tPuddle,uv*0.071).r*8.; float i=floor(k), f=fract(k); vec2 dx=dFdx(uv), dy=dFdy(uv); vec2 o1=sin(vec2(3.,7.)*i), o2=sin(vec2(3.,7.)*(i+1.));
@@ -284,39 +313,60 @@ export function makeLandMat() {
           if(gStp>.02){ vec4 a2,b2; smp(gX?vWP.zy/m:vWP.xy/m,l,a2,b2); vec2 n=b2.xy*2.-1.; vec3 d2=gX?vec3(0.,-n.y,n.x):vec3(n.x,-n.y,0.); a=mix(a,a2,gStp); b=mix(b,b2,gStp); d=mix(d,d2,gStp); }
           float k=w*exp(9.*(a.a-.5)*(1.-min(w,1.))); gCol+=a.rgb*tint*k; gDn+=d*k*nk; gRg+=b.z*k; gAo+=b.w*k; gW+=k; }`)
       .replace('#include <map_fragment>', `
+${patch ? '' : 'if(vWP.x>uPatch.x&&vWP.x<uPatch.z&&vWP.z>uPatch.y&&vWP.z<uPatch.w) discard;'}
         gNw=normalize(cross(dFdx(vWP),dFdy(vWP))); if(gNw.y<0.) gNw=-gNw; { vec3 q=inverseTransformDirection(normalize(vNormal),viewMatrix); gNw=q; } gX=abs(gNw.x)>abs(gNw.z); gStp=smoothstep(.78,.60,gNw.y);
         vec2 xz=vWP.xz; float big=texture2D(tPuddle,xz*0.026).r, mid=texture2D(tPuddle,xz*0.11+.3).r, far=texture2D(tPuddle,xz*0.0061+.7).r;
         gCol=vec3(0.); gDn=vec3(0.); gRg=0.; gAo=0.; gW=0.; gLoose=vC.z;
-        float wT=vC.y, wY=vB.w, wX=vC.w, sum=vA.x+vA.y+vA.z+vA.w+vB.x+vB.y+wT+wY+wX, wG=max(0.,1.-sum);
+        float wT=vC.y, wY=vB.w, wX=vC.w, sum=vA.x+vA.y+vA.z+vA.w+vB.x+vB.y+wT+wY+wX, wG=max(0.,1.-sum); float gv=vA.w, dr=vA.x; { float s=vA.w*smoothstep(.44,.62,mid*.45+big*.35+far*.25); gv-=s*.85; dr+=s*.85; }
         // o't chegarasi dog'-dog': qalin joyi oldinga chiqadi
         wG=clamp(wG*1.35-.12+(mid-.5)*.9*(1.-abs(wG*2.-1.)),0.,1.); if(sum<.003) wG=1.; float o1=(1.-wG)/max(sum,1e-3);
         float pk=vC.x*(1.-wG), ls=gLoose, cut=1.-ls;
         vec3 dry=mix(vec3(1.14,1.0,.86),vec3(.86,.98,.92),smoothstep(.3,.7,big)); 
-        lay(0.,wG,2.6,dry*mix(vec3(1.06,1.0,.9),vec3(.92,1.02,.95),far)*1.16,.85);
-        lay(1.,(vA.x)*o1,3.1,vec3(.92),.9);
-        lay(2.,vA.y*o1,2.8,vec3(1.),1.);
-        { float wr=(vA.z+wX*smoothstep(.38,.62,mid)*.8)*o1, fd=smoothstep(14.,55.,length(vViewPosition)); lay(3.,wr*(1.-fd*.85),mix(6.,3.4,step(vA.z,wX)),vec3(.98,.93,.86),1.15); lay(3.,wr*(.12+fd*.88),27.,vec3(.98,.93,.86),1.5); }
-        lay(4.,(vA.w+wX*.25)*o1,2.3,vec3(.92,.88,.82),1.);
+        lay(0.,wG,2.6,dry*mix(vec3(1.06,1.0,.9),vec3(.92,1.02,.95),far)*1.16*uTG,.85);
+        lay(1.,dr*o1,3.1,mix(vec3(.92),vec3(.80,.86,.95),clamp(vA.w*2.,0.,1.))*uTD,.9);
+        lay(2.,vA.y*o1,2.8,uTM,1.);
+        { float wr=(vA.z+wX*smoothstep(.38,.62,mid)*.8)*o1, fd=smoothstep(14.,55.,length(vViewPosition)); lay(3.,wr*(1.-fd*.85),mix(6.,3.4,step(vA.z,wX)),vec3(.98,.93,.86)*uTR,1.15); lay(3.,wr*(.12+fd*.88),27.,vec3(.98,.93,.86)*uTR,1.5); }
+        lay(4.,(gv+wX*.25)*o1,1.9,vec3(.78,.73,.66),1.25);
         lay(5.,vB.x*o1,4.2,vec3(1.),.8);
-        lay(6.,vB.y*o1,2.6,vec3(1.),.7+.3*ls);
+        lay(6.,vB.y*o1,2.6,uTS,.7+.3*ls);
         // tuproq: bosilgan joyi silliq, qo'zg'algan joyi kesakli
         float sm=clamp(pk*1.1,0.,.92);
         lay(7.,wT*o1*(1.-sm),2.3,vec3(1.),1.15); lay(1.,wT*o1*sm,2.8,vec3(.36,.29,.25),.8);
         float wC=(wY+wX*.45)*o1; lay(8.,wC*(1.-sm),2.5,mix(vec3(.93,.90,.86),vec3(.80,.74,.70),big)*mix(.86,1.,ls),mix(.8,1.2,ls)); lay(1.,wC*sm,2.9,vec3(1.08,.76,.58),.8);
         float iw=1./max(gW,1e-4); vec3 col=gCol*iw; gDn*=iw; gRg*=iw; gAo*=iw;
         col*=(.86+.28*big)*(.9+.2*far); col*=mix(1.,.86,pk);
+        if(uStr.y>0.){ float w=smoothstep(.93,.74,gNw.y)*(1.-wG*.7), y=vWP.y*uStr.x+(mid-.5)*.5+(big-.5)*.9; float b=texture2D(tPuddle,vec2(y*.131,.37)).r, b2=texture2D(tPuddle,vec2(y*.47,.71)).r; vec3 c=mix(uSa,uSb,smoothstep(.44,.56,b)); c=mix(c,uSc,smoothstep(.60,.68,b2)*.75); float lm=dot(col,vec3(.3,.55,.15)); col=mix(col,c*(.42+2.6*lm),w*uStr.y); }
+        ${STY ? `{ // rasm uslubi: iliq bo'yoq ranglar, qirrali yuzalar
+          float g0=vA.w, d0=vA.x; vec3 pl=vec3(.170,.205,.040)*uTG*mix(.82,1.22,smoothstep(.3,.7,big*.6+mid*.4))*wG + (d0*vec3(.475,.300,.158)*uTD + vA.y*vec3(.300,.158,.070)*uTM + (vA.z+wX*.6)*vec3(.330,.285,.235)*uTR + g0*vec3(.385,.325,.275) + vB.x*vec3(.170,.120,.055) + vB.y*vec3(.660,.410,.190)*uTS + wT*vec3(.300,.165,.080)*uTD + wY*vec3(.480,.250,.115)*uTD + wX*.4*vec3(.30,.19,.12))*o1;
+          pl/=max(wG+(d0+vA.y+vA.z+g0+vB.x+vB.y+wT+wY+wX)*o1,1e-3); float st=smoothstep(.93,.80,gNw.y)*(1.-wG*.8); pl=mix(pl,mix(pl,vec3(.480,.262,.128)*uTD,.75),st*(1.-clamp((vA.z+g0*2.+vB.y)*o1,0.,1.)));
+          float lr=clamp(dot(col,vec3(.3,.59,.11))/(dot(pl,vec3(.3,.59,.11))+.01),.35,1.9); lr=mix(1.,lr/(.55+.45*lr),.55+.4*clamp(g0,0.,1.)); lr=mix(lr,lr*lr,.5*clamp(g0,0.,1.));
+          if(g0>.1){ vec2 q=vWP.xz*6.2+vWP.y*vec2(3.1,-2.7), ci=floor(q), cf=fract(q); float bd=9., b2=9., id=0.; for(int a=-1;a<=1;a++) for(int b=-1;b<=1;b++){ vec2 g=vec2(float(a),float(b)), k=ci+g, j=fract(sin(vec2(dot(k,vec2(127.1,311.7)),dot(k,vec2(269.5,183.3))))*43758.5453); float d=dot(g+j-cf,g+j-cf); if(d<bd){ b2=bd; bd=d; id=j.x; } else if(d<b2) b2=d; } float fdq=1.-smoothstep(18.,75.,length(vViewPosition)); lr*=mix(1.,(.70+.60*id)*mix(.82,1.,smoothstep(.0,.2,b2-bd)),g0*fdq); }
+          // qirralar: yassi joyda uchburchak dog'lar, tik joyda yaxlit qirrali yuzlar
+          vec2 g2=mat2(.94,.34,-.34,.94)*xz/2.3; vec2 gi=floor(g2), gf=fract(g2); float tri=step(1.,gf.x+gf.y), h0=fract(sin(dot(gi+tri*.5,vec2(127.1,311.7)))*43758.5453); float fc=(h0-.5)*.10*(1.-st);
+          if(st>.01){ vec3 q=vWP/vec3(2.3,4.2,2.3), ci=floor(q), cf=fract(q); float bd=9.; vec3 id=vec3(0.); for(int a=-1;a<=1;a++) for(int b=-1;b<=1;b++) for(int c=-1;c<=1;c++){ vec3 g=vec3(float(a),float(b),float(c)), k=ci+g, j=fract(sin(vec3(dot(k,vec3(127.1,311.7,74.7)),dot(k,vec3(269.5,183.3,246.1)),dot(k,vec3(113.5,271.9,124.6))))*43758.5453); float d=dot(g+j-cf,g+j-cf); if(d<bd){ bd=d; id=j; } } gFc=(id-.5)*vec3(.95,.3,.95)*st*(1.-.8*clamp(g0,0.,1.)); fc+=(id.x-.5)*.12*st; }
+          col=pl*lr*(1.+fc); gDn*=mix(1.,.55,max(st,wG)); gRg=mix(gRg,.93,.6); gAo=mix(gAo,1.,.45); }` : ''}
+        // eski izlar (yer tekis bosilgan joylarda), dog'lar va doimiy ko'lmaklar
+        float yd=clamp(dr*1.2+gv,0.,1.)*(1.-wG)*smoothstep(.97,.995,gNw.y), pc=0.;
+        if(yd>.02){ float m1=smoothstep(.40,.55,far*.6+big*.4), m2=smoothstep(.40,.55,1.-far*.6-big*.35); vec4 t1=texture2D(tOld,xz/41.), t2=texture2D(tOld,vec2(xz.y,-xz.x)/57.+.31); float a=m1*yd, b=m2*yd;
+          gDn+=(vec3(t1.x*2.-1.,0.,t1.y*2.-1.)*a+vec3(-(t2.y*2.-1.),0.,t2.x*2.-1.)*b)*1.5; float dk=(1.-t1.z)*a+(1.-t2.z)*b; col*=1.-.42*min(dk,1.); gRg=mix(gRg,gRg*.85,min(dk,1.));
+          col*=mix(vec3(1.),vec3(1.16,1.06,.90),smoothstep(.45,.75,mid)*yd*.8); col*=mix(1.,.74,smoothstep(.52,.66,big*.7+far*.35)*yd);
+          float q=texture2D(tPuddle,xz*.0135+.17).r+(mid-.5)*.10+dk*.03+uWet*.13+uPB; float rim=smoothstep(.70,.80,q)*yd; pc=smoothstep(.835,.85,q)*smoothstep(.5,.9,yd)*step(.992,gNw.y); col*=1.-.48*rim; gRg*=1.-.35*rim; }
+        // mayda relyef: protektor, tish izi, kesak
+        { float fk=1.-smoothstep(uFine.z,uFine.w,max(abs(xz.x-uFine.x),abs(xz.y-uFine.y))); fk*=1.-smoothstep(26.,48.,length(vViewPosition)); if(fk>.01){ vec2 fu=xz*${FW1}, e=vec2(.045*${FW1},0.); vec2 c0=texture2D(tFine,fu).rg; float l=texture2D(tFine,fu-e).r, r=texture2D(tFine,fu+e).r, u=texture2D(tFine,fu-e.yx).r, d=texture2D(tFine,fu+e.yx).r;
+          vec2 g=vec2(l-r,u-d)*.255/.09*fk; gFg=g; gDn+=vec3(g.x,0.,g.y)*.9; float cv=(l+r+u+d)*.25-c0.r; gAo*=clamp(1.-(cv*14.+(.502-c0.r)*2.6)*fk,.35,1.15); gTr=c0.g*fk; col*=1.-.36*gTr*(.6+.4*yd); gRg=mix(gRg,.72,gTr*.4); } }
         gWet=clamp(vB.z*uWet,0.,1.); float pz=texture2D(tPuddle,xz*0.01).r;
-        gPud=smoothstep(0.56,0.62,pz)*gWet*clamp((vA.x+vA.y+pk*.6)*1.4,0.,1.)*(1.-gLoose);
+        gPud=smoothstep(0.56,0.62,pz+uPB)*gWet*clamp((vA.x+vA.y+pk*.6)*1.4,0.,1.)*(1.-gLoose); gPud=max(gPud,pc*(1.-gLoose));
         gLoose*=(1.-wG)*(1.-0.7*pk);
         col*=mix(1.0,0.55,gWet*0.85); col=mix(col,col*0.35+vec3(0.015,0.02,0.025),gPud);
         { float brk=(gAo-.7)*0.07+(mid-0.5)*0.03; gSn=smoothstep(0.012,0.075,vSn+brk*step(0.004,vSn)); float sg=texture2D(tPuddle,xz*0.46).r, sb=texture2D(tPuddle,xz*0.011).r; vec3 sc=vec3(0.60,0.655,0.73)*(0.86+0.14*sg+0.16*sb); { vec2 q=floor(xz*70.); float z=fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453); sc+=step(0.9972,z)*0.9*fract(z*917.+dot(cameraPosition.xz,vec2(0.21,0.17))); }
-          if(gSn>.01){ vec4 a,b; smp(xz/3.7,6.,a,b); vec2 n=b.xy*2.-1.; gDn=mix(gDn,vec3(n.x,0.,-n.y)*(.30+.7*gLoose),gSn); sc*=.92+.14*a.a; gAo=mix(gAo,1.,gSn*.85); } col=mix(col,sc,gSn); gPud*=1.-gSn; gWet*=1.-gSn; }
+          if(gSn>.01){ vec4 a,b; smp(xz/3.7,6.,a,b); vec2 n=b.xy*2.-1.; gDn=mix(gDn,vec3(n.x,0.,-n.y)*(.30+.7*gLoose),gSn); sc*=.92+.14*a.a; gAo=mix(gAo,1.,gSn*.85); } gDn+=vec3(gFg.x,0.,gFg.y)*gSn*1.1; sc*=1.-.17*gTr; col=mix(col,sc,gSn); gPud*=1.-gSn; gWet*=1.-gSn; }
         diffuseColor.rgb*=col;`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor=clamp(gRg,.05,1.); roughnessFactor=mix(roughnessFactor,roughnessFactor*.6,gWet); roughnessFactor=mix(roughnessFactor,0.05,gPud); { vec2 q=floor(xz*90.); float s=fract(sin(dot(q,vec2(12.9898,78.233))+floor(dot(normalize(vViewPosition),vec3(31.,57.,23.))))*43758.5453); roughnessFactor=mix(roughnessFactor,s>0.985?0.12:0.62,gSn); }`)
-      .replace('#include <normal_fragment_maps>', `{ vec3 nw=normalize(gNw+gDn*1.25*(1.-gPud*.97)); normal=normalize((viewMatrix*vec4(nw,0.)).xyz); }`)
+      .replace('#include <normal_fragment_maps>', `{ vec3 nw=normalize(normalize(gNw+gFc)+gDn*1.25*(1.-gPud*.97)); normal=normalize((viewMatrix*vec4(nw,0.)).xyz); }`)
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.a=1.-max(gPud,gWet*.22*(1.-gLoose));')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float o=mix(gAo,1.,gPud); reflectedLight.indirectDiffuse*=o; reflectedLight.indirectSpecular*=o; reflectedLight.directDiffuse*=mix(1.,o,.5); }');
   };
-  m.customProgramCacheKey = () => 'land44'; return m;
+  m.userData.noSnow = true; m.customProgramCacheKey = () => 'land48' + (STY ? 's' : '') + (patch ? 'p' : ''); return m;
 }
 
 /* ---------------- Ko'rinish: LOD bo'laklar ---------------- */
@@ -342,7 +392,7 @@ class Chunk {
   }
   /** j-qatorlar r0…r1 (LOD qadamida) qayta hisoblanadi */
   build(r0, r1, full) {
-    const L = this.v.L, { H, S0, U, M, P, K, sp } = L, st = STEPS[this.lod], n = CC / st, w = n + 1, g = this.g, pa = g.attributes.position.array, na = g.attributes.normal.array, A = g.attributes.splatA.array, Bb = g.attributes.splatB.array, C = g.attributes.splatC.array, N4 = g.attributes.snow.array, E = L.E, G = L.G;
+    const L = this.v.L, { H, S0, U, M, P, K, sp } = L, st = STEPS[this.lod], n = this.n || CC / st, w = n + 1, g = this.g, pa = g.attributes.position.array, na = g.attributes.normal.array, A = g.attributes.splatA.array, Bb = g.attributes.splatB.array, C = g.attributes.splatC.array, N4 = g.attributes.snow.array, E = L.E, G = L.G;
     let y0 = full ? 1e9 : this.y0, y1 = full ? -1e9 : this.y1; const sink = 0.02 + 0.035 * st, inv = 1 / (2 * st * CELL), lp = L.lump;
     // bo'sh tuproq yuzasi g'adir-budur: kesak-kesak bo'lib yotadi, zichlangani silliq
     const bm = st > 2 ? () => 0 : q => { if (!U[q] || K[q] || P[q] > 120 || M[q] === M_SAND) return 0; const e = Math.abs(H[q] - S0[q]); return (lp[q] / 256 - 0.45) * (1 - P[q] / 120) * (e > 0.3 ? 0.2 : e * 0.66); };
@@ -381,6 +431,7 @@ export class LandView {
   constructor(land, mat) {
     this.L = land; land.view = this; this.mat = mat; this.group = new THREE.Group(); this.group.name = 'land'; scene.add(this.group); this.pool = [[], [], [], []]; this.ch = [];
     for (let j = 0; j < CNZ; j++) for (let i = 0; i < CNX; i++) this.ch.push(new Chunk(this, i, j));
+    if (Q.grass >= 40000) this.patch = new Patch(this, makeLandMat(true));
     this.R = Q.grass >= 40000 ? [42, 90, 190] : Q.grass >= 10000 ? [30, 70, 150] : [22, 50, 110];
   }
   take(l) {
@@ -392,9 +443,12 @@ export class LandView {
   }
   free(l, g) { for (const k in g.attributes) g.attributes[k].clearUpdateRanges(); if (this.pool[l].length < 6) this.pool[l].push(g); else g.dispose(); }
   mark(i0, i1, j0, j1) {
+    if (this.patch && this.patch.on && i1 + 2 >= this.patch.c.i0 && i0 - 2 <= this.patch.c.i0 + PN) this.patch.mark(j0, j1);
     const a0 = Math.max(0, Math.floor((i0 - 1) / CC)), a1 = Math.min(CNX - 1, Math.floor((i1 + 1) / CC)), b0 = Math.max(0, Math.floor((j0 - 1) / CC)), b1 = Math.min(CNZ - 1, Math.floor((j1 + 1) / CC));
     for (let j = b0; j <= b1; j++) for (let i = a0; i <= a1; i++) { const c = this.ch[j * CNX + i], r0 = Math.max(0, j0 - 1 - c.j0), r1 = Math.min(CC, j1 + 1 - c.j0); if (!c.d) c.d = [r0, r1]; else { c.d[0] = Math.min(c.d[0], r0); c.d[1] = Math.max(c.d[1], r1); } }
   }
+  /** Mashina (yoki kamera) atrofidagi aniq yer */
+  near(x, z) { if (!this.patch) return; fineCenter(x, z); this.patch.update(x, z); fineFlush(); }
   update(cx, cz, all) {
     let n = 0; const R = this.R;
     for (const c of this.ch) {
@@ -406,6 +460,40 @@ export class LandView {
     if (!all) { let best = null; for (const c of this.ch) if (c.want !== c.lod && (!best || c.dist < best.dist)) best = c; if (best) best.setLod(best.want); }
     // o'zgargan bo'laklar: yaqindagilar darhol, uzoqdagilar navbat bilan
     for (const c of this.ch) if (c.d) { if (c.lod > 1 && ++n > 2) continue; const st = STEPS[c.lod], r0 = Math.max(0, Math.floor(c.d[0] / st)), r1 = Math.min(CC / st, Math.ceil(c.d[1] / st)); c.d = null; c.build(r0, r1, false); }
+  }
+}
+
+/* ---------------- Yaqin yer: mashina atrofida 12,5 sm to'r ----------------
+   Qo'pol katak qiymatlari silliq egri chiziq (Catmull–Rom) bilan 4 barobar zichlanadi; ostidagi bo'lak shu joyda chizilmaydi. */
+const PN = 52, UP = 4, FNV = (PN - 2) * UP;
+export const uPatch = { value: new THREE.Vector4(1e6, 1e6, 1e6, 1e6) };
+class Patch {
+  constructor(view, mat) {
+    this.v = view; this.n = PN; this.lod = 0; this.c = { n: PN, lod: 0, v: view, i0: 0, j0: 0, x0: 0, z0: 0, y0: 0, y1: 0, g: null }; const nc = (PN + 1) ** 2 + 4 * (PN + 1), cg = this.c.g = new THREE.BufferGeometry(), F = (n, k) => new THREE.BufferAttribute(new Float32Array(n * k), k), B = n => new THREE.BufferAttribute(new Uint8Array(n * 4), 4, true);
+    cg.setAttribute('position', F(nc, 3)); cg.setAttribute('normal', F(nc, 3)); for (const s of ['splatA', 'splatB', 'splatC']) cg.setAttribute(s, B(nc)); cg.setAttribute('snow', F(nc, 4)); for (let q = 0; q < nc; q++) cg.attributes.snow.array[q * 4] = -99; cg.boundingSphere = new THREE.Sphere();
+    const w = FNV + 1, nf = w * w, g = this.g = new THREE.BufferGeometry(); g.setAttribute('position', F(nf, 3)); g.setAttribute('normal', F(nf, 3)); for (const s of ['splatA', 'splatB', 'splatC']) g.setAttribute(s, B(nf)); g.setAttribute('snow', F(nf, 4)); for (const k in g.attributes) g.attributes[k].setUsage(THREE.DynamicDrawUsage);
+    const ix = new Uint32Array(FNV * FNV * 6); let e = 0; for (let j = 0; j < FNV; j++) for (let i = 0; i < FNV; i++) { const p = j * w + i; ix[e++] = p; ix[e++] = p + w; ix[e++] = p + 1; ix[e++] = p + 1; ix[e++] = p + w; ix[e++] = p + w + 1; } g.setIndex(new THREE.BufferAttribute(ix, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
+    this.m = new THREE.Mesh(g, mat); this.m.receiveShadow = true; this.m.matrixAutoUpdate = false; this.m.visible = false; view.group.add(this.m); this.d = null; this.on = false;
+    this.W = []; for (let t = 0; t < UP; t++) { const u = t / UP, u2 = u * u, u3 = u2 * u; this.W.push([-0.5 * u + u2 - 0.5 * u3, 1 - 2.5 * u2 + 1.5 * u3, 0.5 * u + 2 * u2 - 1.5 * u3, -0.5 * u2 + 0.5 * u3]); } this.row = new Float32Array((PN + 1) * (FNV + 1));
+  }
+  mark(j0, j1) { const a = j0 - 3 - this.c.j0, b = j1 + 3 - this.c.j0; if (b < 0 || a > PN) return; if (!this.d) this.d = [a, b]; else { this.d[0] = Math.min(this.d[0], a); this.d[1] = Math.max(this.d[1], b); } }
+  /** x, z — mashina o'rni */
+  update(x, z) {
+    const c = this.c; let i0 = Math.round((x + HX) / CELL) - PN / 2, j0 = Math.round((z + HZ) / CELL) - PN / 2; i0 = clamp(i0, 1, NX - PN - 2) & ~1; j0 = clamp(j0, 1, NZ - PN - 2) & ~1;
+    if (!this.on || Math.abs(i0 - c.i0) > 3 || Math.abs(j0 - c.j0) > 3) { c.i0 = i0; c.j0 = j0; c.x0 = i0 * CELL - HX; c.z0 = j0 * CELL - HZ; this.on = true; this.m.visible = true; this.d = null; this.fill(0, PN); const e = 0.42, a = c.x0 + CELL, b = c.z0 + CELL, s = (PN - 2) * CELL; uPatch.value.set(a + e, b + e, a + s - e, b + s - e); }
+    else if (this.d) { const [a, b] = this.d; this.d = null; this.fill(Math.max(0, a), Math.min(PN, b)); }
+  }
+  fill(r0, r1) {
+    const c = this.c; Chunk.prototype.build.call(c, r0, r1, true); const cg = c.g.attributes, P = cg.position.array, w = PN + 1, W = this.W, row = this.row, fw = FNV + 1, ga = this.g.attributes, O = ga.position.array, N = ga.normal.array;
+    for (let j = r0; j <= r1; j++) for (let i = 0; i <= FNV; i++) { const q = j * w + 1 + (i >> 2), t = W[i & 3], y = k => P[k * 3 + 1]; const a = y(q), b = (i >> 2) < PN - 1 ? y(q + 1) : a; let v = t[0] * y(q - 1) + t[1] * a + t[2] * b + t[3] * ((i >> 2) < PN - 2 ? y(q + 2) : b); const lo = Math.min(a, b) - 0.03, hi = Math.max(a, b) + 0.012; row[j * fw + i] = v < lo ? lo : v > hi ? hi : v; }
+    const f0 = Math.max(0, (r0 - 2) * UP), f1 = Math.min(FNV, (r1 - 1) * UP), sp = [[cg.splatA.array, ga.splatA.array], [cg.splatB.array, ga.splatB.array], [cg.splatC.array, ga.splatC.array], [cg.snow.array, ga.snow.array]], R = (j, i) => row[Math.min(PN, Math.max(0, j)) * fw + i];
+    for (let j = f0; j <= f1; j++) { const cj = 1 + (j >> 2), t = W[j & 3], v = (j & 3) / UP, z = c.z0 + CELL + j * CELL / UP;
+      for (let i = 0; i <= FNV; i++) { const o = j * fw + i, a = R(cj, i), b = R(cj + 1, i); let y = t[0] * R(cj - 1, i) + t[1] * a + t[2] * b + t[3] * R(cj + 2, i); const lo = Math.min(a, b) - 0.03, hi = Math.max(a, b) + 0.012; if (y < lo) y = lo; else if (y > hi) y = hi;
+        const ed = Math.min(i, j, FNV - i, FNV - j); if (ed < 4) y -= 0.05 * (1 - ed / 4); O[o * 3] = c.x0 + CELL + i * CELL / UP; O[o * 3 + 1] = y; O[o * 3 + 2] = z;
+        const q = cj * w + 1 + (i >> 2), u = (i & 3) / UP, w00 = (1 - u) * (1 - v), w10 = u * (1 - v), w01 = (1 - u) * v, w11 = u * v, qx = i < FNV ? 1 : 0, qz = j < FNV ? w : 0; for (const [S, T] of sp) for (let k = 0; k < 4; k++) T[o * 4 + k] = S[q * 4 + k] * w00 + S[(q + qx) * 4 + k] * w10 + S[(q + qz) * 4 + k] * w01 + S[(q + qx + qz) * 4 + k] * w11; } }
+    const s = UP / CELL; for (let j = Math.max(0, f0 - 1); j <= Math.min(FNV, f1 + 1); j++) for (let i = 0; i <= FNV; i++) { const o = j * fw + i, l = i ? o - 1 : o, r = i < FNV ? o + 1 : o, u = j ? o - fw : o, d = j < FNV ? o + fw : o, nx = (O[l * 3 + 1] - O[r * 3 + 1]) * s / (r - l), nz = (O[u * 3 + 1] - O[d * 3 + 1]) * s * fw / (d - u), k = 1 / Math.sqrt(nx * nx + nz * nz + 1); N[o * 3] = nx * k; N[o * 3 + 1] = k; N[o * 3 + 2] = nz * k; }
+    const whole = r0 === 0 && r1 === PN; if (whole) this.full = true; for (const k in ga) { const a = ga[k]; if (this.full) a.clearUpdateRanges(); else a.addUpdateRange(Math.max(0, f0 - 1) * fw * a.itemSize, (Math.min(FNV, f1 + 1) - Math.max(0, f0 - 1) + 1) * fw * a.itemSize); a.needsUpdate = true; }
+    const bs = this.g.boundingSphere; bs.center.set(c.x0 + PN * CELL / 2, (c.y0 + c.y1) / 2, c.z0 + PN * CELL / 2); bs.radius = PN * CELL * 0.72 + (c.y1 - c.y0); this.m.onAfterRender = () => { this.full = false; };
   }
 }
 
@@ -426,9 +514,9 @@ export class GrassRing {
     const r = mulberry((o.a * 7349 + o.b * 9151) | 0), L = this.L, e = this.M.elements, c = this.c; let n = 0, ym = 0;
     for (let k = 0; k < this.per; k++) {
       const x = (o.a + r()) * c, z = (o.b + r()) * c, s0 = r(), rot = r() * 6.28, h1 = r(), h2 = r(), h3 = r(); if (Math.abs(x) > 310 || Math.abs(z) > 150) continue;
-      const g = L.grass(x, z); if (g < 0.3 || h3 > g * 1.15) continue; const kk = L.idx(x, z), pr = 1 - L.P[kk] / 255 * 0.8;
+      const g = L.grass(x, z); if (g < 0.3 || h3 > g * (STY ? 0.13 : 1.15)) continue; const kk = L.idx(x, z), pr = 1 - L.P[kk] / 255 * 0.8;
       // o't to'p-to'p: joylarga qarab balandligi har xil
-      const pt = 0.55 + 0.45 * Math.sin(x * 0.13 + Math.sin(z * 0.09) * 2) * Math.cos(z * 0.11), s = (0.42 + s0 * 0.42) * (0.75 + 0.5 * pt), sy = s * (0.6 + h1 * 0.7) * pr, y = L.height(x, z) - 0.03, cs = Math.cos(rot) * s, sn = Math.sin(rot) * s;
+      const pt = 0.55 + 0.45 * Math.sin(x * 0.13 + Math.sin(z * 0.09) * 2) * Math.cos(z * 0.11), s = (0.42 + s0 * 0.42) * (0.75 + 0.5 * pt) * (STY ? 1.25 : 1), sy = s * (0.6 + h1 * 0.7) * pr, y = L.height(x, z) - 0.03, cs = Math.cos(rot) * s, sn = Math.sin(rot) * s;
       e[0] = cs; e[1] = 0; e[2] = -sn; e[3] = 0; e[4] = 0; e[5] = sy; e[6] = 0; e[7] = 0; e[8] = sn; e[9] = 0; e[10] = cs; e[11] = 0; e[12] = x; e[13] = y; e[14] = z; e[15] = 1;
       o.m.setMatrixAt(n, this.M); o.m.setColorAt(n++, this.color(this.C, x, z, h2, pt)); ym += y;
     }

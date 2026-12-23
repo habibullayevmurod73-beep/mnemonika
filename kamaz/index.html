@@ -190,6 +190,12 @@
   .seg button:hover{background:rgba(255,255,255,.24)}.seg button.on{background:var(--am);color:#16110a;font-weight:700}
   .menu.sub .shade{background:linear-gradient(90deg,rgba(10,13,15,.9) 0,rgba(10,13,15,.78) 45%,rgba(10,13,15,.3) 78%,transparent)}
   .menu:has(.mBody.gar) .shade{background:linear-gradient(0deg,rgba(10,13,15,.9),rgba(10,13,15,.45) 26%,transparent 46%),linear-gradient(180deg,rgba(10,13,15,.55),transparent 30%);backdrop-filter:none}
+  .mBody.joy{left:clamp(24px,6vw,110px);right:clamp(24px,6vw,110px);top:clamp(64px,10vh,110px);bottom:20px;display:flex;flex-direction:column}
+  .jg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;overflow:auto;padding:4px 10px 12px 4px;min-height:0;scrollbar-width:thin}
+  .jc{text-align:left;display:flex;flex-direction:column;gap:5px;background:rgba(14,18,21,.8);border-radius:6px;overflow:hidden;padding:0 0 12px;transition:background .15s,transform .18s cubic-bezier(.2,.8,.2,1)}
+  .jc i{display:block;aspect-ratio:16/9;background:#26313a center/cover;margin-bottom:5px}.jc b{font-size:18px;padding:0 13px}.jc small{font-size:13px;line-height:1.35;opacity:.78;padding:0 13px}
+  .jc:hover,.jc:focus-visible{background:rgba(34,42,48,.9);transform:translateY(-3px);outline:2px solid var(--am)}.jc.on{outline:2px solid var(--am)}
+  body.joy #jobBtn,body.joy #mapBtn,body.joy #mini,body.joy #money,body.joy [data-m=prog],body.joy [data-m=jobs]{display:none!important}
   .mBody.gar{inset:0;display:block}
   .gTop{position:absolute;left:clamp(24px,6vw,110px);top:clamp(64px,11vh,110px);width:min(430px,80vw);text-shadow:0 1px 12px rgba(0,0,0,.6)}
   .gTop small{font-size:16px;color:var(--am)}.gTop h2{margin:.12em 0 .3em;font-size:clamp(36px,7vh,66px)}.gTop p{font-size:17px;line-height:1.5;color:#e6e3da}
@@ -213,34 +219,41 @@
 { "imports": {
   "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
   "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
-  "./js/core.js": "./js/core.js?v=44",
-  "./js/land.js": "./js/land.js?v=44",
-  "./js/town.js": "./js/town.js?v=44",
-  "./js/roads.js": "./js/roads.js?v=44",
-  "./js/world.js": "./js/world.js?v=44",
-  "./js/fx.js": "./js/fx.js?v=44",
-  "./js/cockpit.js": "./js/cockpit.js?v=44",
-  "./js/vehicles.js": "./js/vehicles.js?v=44",
-  "./js/vehicles2.js": "./js/vehicles2.js?v=44",
-  "./js/timber.js": "./js/timber.js?v=44",
-  "./js/site.js": "./js/site.js?v=44",
-  "./js/crusher.js": "./js/crusher.js?v=44",
-  "./js/vehicles3.js": "./js/vehicles3.js?v=44",
-  "./js/scenery.js": "./js/scenery.js?v=44",
-  "./js/water.js": "./js/water.js?v=44",
-  "./js/nature.js": "./js/nature.js?v=44",
-  "./js/parts.js": "./js/parts.js?v=44",
-  "./js/vehicles4.js": "./js/vehicles4.js?v=44",
-  "./js/vehicles5.js": "./js/vehicles5.js?v=44",
-  "./js/farm.js": "./js/farm.js?v=44",
-  "./js/tex.js": "./js/tex.js?v=44",
-  "./js/pipes.js": "./js/pipes.js?v=44",
-  "./js/audio.js": "./js/audio.js?v=44",
-  "./js/menu.js": "./js/menu.js?v=44",
-  "./js/post.js": "./js/post.js?v=44",
-  "./js/weather.js": "./js/weather.js?v=44",
-  "./js/settings.js": "./js/settings.js?v=44",
-  "./js/cabin.js": "./js/cabin.js?v=44"
+  "./js/core.js": "./js/core.js?v=48",
+  "./js/land.js": "./js/land.js?v=48",
+  "./js/town.js": "./js/town.js?v=48",
+  "./js/roads.js": "./js/roads.js?v=48",
+  "./js/world.js": "./js/world.js?v=48",
+  "./js/fx.js": "./js/fx.js?v=48",
+  "./js/cockpit.js": "./js/cockpit.js?v=48",
+  "./js/vehicles.js": "./js/vehicles.js?v=48",
+  "./js/vehicles2.js": "./js/vehicles2.js?v=48",
+  "./js/timber.js": "./js/timber.js?v=48",
+  "./js/site.js": "./js/site.js?v=48",
+  "./js/crusher.js": "./js/crusher.js?v=48",
+  "./js/vehicles3.js": "./js/vehicles3.js?v=48",
+  "./js/scenery.js": "./js/scenery.js?v=48",
+  "./js/water.js": "./js/water.js?v=48",
+  "./js/nature.js": "./js/nature.js?v=48",
+  "./js/parts.js": "./js/parts.js?v=48",
+  "./js/vehicles4.js": "./js/vehicles4.js?v=48",
+  "./js/vehicles5.js": "./js/vehicles5.js?v=48",
+  "./js/farm.js": "./js/farm.js?v=48",
+  "./js/excs.js": "./js/excs.js?v=48",
+  "./js/style.js": "./js/style.js?v=48",
+  "./js/placekit.js": "./js/placekit.js?v=48",
+  "./js/places.js": "./js/places.js?v=48",
+  "./js/rock.js": "./js/rock.js?v=48",
+  "./js/fine.js": "./js/fine.js?v=48",
+  "./js/kit.js": "./js/kit.js?v=48",
+  "./js/tex.js": "./js/tex.js?v=48",
+  "./js/pipes.js": "./js/pipes.js?v=48",
+  "./js/audio.js": "./js/audio.js?v=48",
+  "./js/menu.js": "./js/menu.js?v=48",
+  "./js/post.js": "./js/post.js?v=48",
+  "./js/weather.js": "./js/weather.js?v=48",
+  "./js/settings.js": "./js/settings.js?v=48",
+  "./js/cabin.js": "./js/cabin.js?v=48"
 } }
 </script>
 </head>
@@ -262,6 +275,8 @@
   <button class="vbtn" data-v="9" title="Sharnirli samosval (0)">🚚<span> Samosval</span><small>0</small></button>
   <button class="vbtn" data-v="10" title="Karyer samosvali (−)">⛏️<span> Karyer</span><small>−</small></button>
   <button class="vbtn" data-v="11" title="Katok (=)">🛞<span> Katok</span><small>=</small></button>
+  <button class="vbtn" data-v="12" title="Karyer ekskavatori ([)">⛰️<span> Ulkan</span><small>[</small></button>
+  <button class="vbtn" data-v="13" title="Mini ekskavator (])">🦎<span> Mini</span><small>]</small></button>
   <button class="vbtn" id="camBtn" title="Kamera (V)">🎥</button>
   <button class="vbtn" id="garBtn" title="Garaj va sozlamalar (G)">🔧</button>
   <button class="vbtn" id="sndBtn" title="Ovoz (M)">🔊</button>
@@ -307,6 +322,7 @@
     <nav>
       <button id="startBtn" disabled>Yuklanmoqda…</button>
       <button data-m="jobs" class="onlyP">Ishlar ro'yxati</button>
+      <button data-m="joy">Joylar</button>
       <button data-m="gar">Texnikalar</button>
       <button data-m="prog">Garaj va yutuqlar</button>
       <button data-m="set">Sozlamalar</button>
@@ -350,6 +366,6 @@
   document.addEventListener('click', function (e) { if (e.target && e.target.id === 'startBtn') chk(6000); });
 })();
 </script>
-<script type="module" src="js/main.js?v=44"></script>
+<script type="module" src="js/main.js?v=48"></script>
 </body>
 </html>

@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { TX, loadTextures, surf } from './tex.js';
+import { KIT } from './kit.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 export { TX, surf };
 export { THREE };
 
@@ -23,8 +25,8 @@ export const setQuality = q => { localStorage.setItem(Q_KEY, q); location.reload
 export const Q = {
   low: { pr: 1, shadow: 1024, segX: 220, segZ: 110, grass: 3500, trees: 300, bushes: 120, particles: 1600, rain: 1000, tex: 256, aniso: 2 },
   mid: { pr: Math.min(devicePixelRatio, isTouch ? 1.4 : 1.5), shadow: 2048, segX: 300, segZ: 150, grass: 14000, trees: 520, bushes: 260, particles: 2600, rain: 2000, tex: 512, aniso: 4 },
-  high: { pr: Math.min(devicePixelRatio, 2), shadow: 2048, segX: 420, segZ: 210, grass: 42000, trees: 820, bushes: 420, particles: 3600, rain: 3600, tex: 512, aniso: 8 },
-  ultra: { pr: Math.min(devicePixelRatio, 2), shadow: 4096, segX: 420, segZ: 210, grass: 64000, trees: 820, bushes: 420, particles: 5600, rain: 5000, tex: 1024, aniso: 16 }
+  high: { pr: Math.min(devicePixelRatio, 2), shadow: 2048, segX: 420, segZ: 210, grass: 42000, trees: 820, bushes: 420, particles: 3600, rain: 3600, tex: 1024, aniso: 8 },
+  ultra: { pr: Math.min(devicePixelRatio, 2), shadow: 4096, segX: 420, segZ: 210, grass: 64000, trees: 820, bushes: 420, particles: 5600, rain: 5000, tex: 2048, aniso: 16 }
 }[QUALITY] || null;
 
 /* ---------------- Renderer ---------------- */
@@ -204,8 +206,15 @@ surf(MAT.steel, { set: 'steel', m: 0.9, k: 0.6 }); surf(MAT.steelDark, { set: 's
 surf(MAT.trackSteel, { set: 'steel', m: 0.7, k: 0.9, g: 2.1 }); surf(MAT.track, { set: 'steel', m: 0.7, k: 0.8, g: 1.7 });
 surf(MAT.rubber, { set: 'rubber', m: 0.8, k: 0.7 }); surf(MAT.rubberLug, { set: 'rubber', m: 0.6, k: 0.8 }); MAT.rubber.color.setHex(0xffffff); MAT.rubberLug.color.setHex(0xe8e4de);
 surf(MAT.plastic, { set: 'plastic', m: 0.35, k: 0.6 }); surf(MAT.interior, { set: 'plastic', m: 0.35, k: 0.6, wet: 0 }); surf(MAT.seat, { set: 'fabric', m: 0.4, k: 0.9, wet: 0 });
-surf(MAT.sand, { set: 'sand', m: 1.6, k: 0.9 }); surf(MAT.dirt, { set: 'clay', m: 1.6, k: 1 }); surf(MAT.stone, { set: 'rock', m: 2.4, k: 1 }); surf(MAT.wood, { set: 'wood', m: 1.1, k: 0.9 }); surf(MAT.concrete, { set: 'concrete', m: 2.6, k: 0.8 });
+// oynadagi chang va dog': chetlari va pasti kirroq, quyoshga qarshi yaqqolroq ko'rinadi
+MAT.glass.onBeforeCompile = sh => { sh.uniforms.tDs = { value: TX.wear_c }; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGu; varying vec3 vGp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGu=uv; vGp=position;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGu; varying vec3 vGp; uniform sampler2D tDs; float gDs;').replace('#include <color_fragment>', `#include <color_fragment>
+    { vec2 g=vec2(vGp.x+vGp.z,vGp.y); float a=texture2D(tDs,g*.55).r, b=texture2D(tDs,g*1.9+.3).g, e=max(smoothstep(.36,.5,abs(vGu.x-.5)),smoothstep(.22,.0,vGu.y)); gDs=clamp((.05+.34*e)*smoothstep(.15,.8,a)+.10*smoothstep(.35,.8,b)*a,0.,.42); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.36,.28),clamp(gDs*2.2,0.,1.)); diffuseColor.a=max(diffuseColor.a,diffuseColor.a*.6+gDs*.75); }`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor=clamp(roughnessFactor+gDs*1.6,.03,1.);'); };
+surf(MAT.sand, { set: 'sand', m: 1.6, k: 0.9 }); surf(MAT.dirt, { set: 'clay', m: 1.6, k: 1 }); surf(MAT.stone, { set: 'rock', m: 2.4, k: 1, g: 1.75 }); surf(MAT.wood, { set: 'wood', m: 1.1, k: 0.9 }); surf(MAT.concrete, { set: 'concrete', m: 2.6, k: 0.8 });
 surf(MAT.wall, { set: 'metalroof', mode: 'clad', m: 1.7, k: 1 }); surf(MAT.roof, { set: 'metalroof', mode: 'clad', m: 1.7, k: 1 });
+
+MAT.hose = surf(Sd({ color: 0xb8b4ae, roughness: 0.8 }), { set: 'rubber', m: 0.16, k: 1.1 });
 
 /* ---------------- Geometriya yordamchilari ---------------- */
 function prep(m, cast = true) { m.castShadow = cast; m.receiveShadow = true; return m; }
@@ -263,7 +272,9 @@ export class Hyd {
     const rg = new THREE.CylinderGeometry(rr, rr, 1, 12); rg.translate(0, 0.5, 0);
     this.barrel = prep(new THREE.Mesh(bg, mat)); this.rod = prep(new THREE.Mesh(rg, MAT.chrome)); this.barrel.userData.keep = this.rod.userData.keep = true;
     const cap = cyl(this.barrel, rb * 1.15, rb * 1.15, 0.08, [0, 1, 0], MAT.steel, [0, 0, 0], 14, false); cap.scale.y = 1;
-    this.cap = cap;
+    this.cap = cap; this.rb = rb; this.rr = rr; this.mat = mat;
+    // Blender detallari: tubi (quloq, port), boshchasi (boltli), shtok uchi; truba va shlang uzunlik ma'lum bo'lganda qo'shiladi
+    if (KIT.k.butt && !window.__kitDump) { const D = this.det = new THREE.Group(), K = (g, s, m, y) => { const q = prep(new THREE.Mesh(KIT.k[g], m)); q.scale.setScalar(s); q.position.y = y; q.userData.keep = true; D.add(q); return q; }; K('butt', rb, mat, 0); this.gl = K('gland', rb, MAT.steelDark, 1); this.ey = K('eye', rr, MAT.steelDark, 1); cap.visible = false; D.userData.far = 50; KIT.lod.push(D); parent.add(D); }
     parent.add(this.barrel, this.rod);
   }
   update() {
@@ -275,8 +286,19 @@ export class Hyd {
     this.barrel.position.copy(_a); this.barrel.quaternion.setFromUnitVectors(UP, _d); this.barrel.scale.y = this.L;
     this.cap.scale.y = 1 / this.L;
     this.rod.position.copy(_b); this.rod.quaternion.setFromUnitVectors(UP, _d.negate()); this.rod.scale.y = Math.max(0.15, len - this.L + 0.15);
+    if (this.det) { const D = this.det; D.position.copy(this.barrel.position); D.quaternion.copy(this.barrel.quaternion); this.gl.position.y = this.L; this.ey.position.y = len; if (!this.pl) this.plumb(); this.swing(len); }
   }
 }
+/** Truba, xomut va shlanglar bitta-bitta emas, ikki bo'lak qilib birlashtiriladi (kamroq chizish) */
+Hyd.prototype.plumb = function () {
+  this.pl = true; const { rb, L, det } = this, r = Math.max(0.011, rb * 0.13), z = rb * 1.3, S = [], Hs = [], M4 = (p, s = 1, rx = 0) => new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, 0)), new THREE.Vector3(s, s, s)), tube = (A, p, k) => A.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.map(a => new THREE.Vector3(...a))), p.length * 5, k, 9));
+  const x = rb * 0.42, y1 = L - rb * 0.55; tube(S, [[x, rb * 0.95, z + r], [x, rb * 1.5, z + r * 1.4], [x, y1 - rb * 0.6, z + r * 1.4], [x, y1 - rb * 0.1, z + r], [x, y1, rb * 0.98]], r);
+  for (const f of L > 1 ? [0.3, 0.7] : [0.5]) { S.push(KIT.k.clamp.clone().applyMatrix4(M4([x, L * f, z + r * 1.4], r)), new THREE.CylinderGeometry(rb * 1.03, rb * 1.03, r * 1.6, 24, 1, true).translate(0, L * f, 0)); }
+  for (const [px, d] of [[x, 1], [-rb * 0.05, 1.25]]) { const rh = r * 1.25; tube(Hs, [[px, rb * 0.75, z + rb * 0.05], [px, rb * 0.35, z + rb * 0.85 * d], [px * 1.4, -rb * 0.9, z + rb * 1.1 * d], [px * 1.6, -rb * 2.4, z + rb * 0.35]], rh); S.push(KIT.k.fitting.clone().applyMatrix4(M4([px, rb * 0.95, z + rb * 0.05 - rh], rh, 2.3))); }
+  for (const [A, m] of [[S, MAT.steelDark], [Hs, MAT.hose]]) { const q = prep(new THREE.Mesh(mergeGeometries(A), m)); q.castShadow = false; q.userData.keep = true; det.add(q); if (A === Hs) this.hs = q; } this.eg = this.len0; this.hq = this.hv = 0;
+};
+/** Shlang tebranishi: silindr tezligi o'zgarsa shlang orqada qolib chayqaladi */
+Hyd.prototype.swing = function (len) { const q = this.hs; if (!q) return; const d = clamp(len - (this.eg ?? len), -0.05, 0.05); this.eg = len; this.hv += (d * 9 - this.hq * 0.055 - this.hv * 0.07); this.hq = clamp(this.hq + this.hv * 0.5, -0.22, 0.22); q.rotation.x = this.hq; };
 export const V3 = () => new THREE.Vector3();
 /** Yog'och xodasi: o'qi z bo'ylab, uchlarida halqali kesim */
 const logGeoCache = new Map();

@@ -1,6 +1,7 @@
 /* Yog'och xodalari: kesish maydonidagi uyum, changak bilan olish, yarim tirkamaga ortish, lesopilkada tushirish */
 import { THREE, scene, clamp, logMesh } from './core.js';
 import { terrainH, LOG, SAW } from './world.js';
+import { PLACE } from './places.js';
 import { emit, puff, COL } from './fx.js';
 
 export const LOG_L = 10, PRICE_LOG = 9000;
@@ -14,7 +15,8 @@ export class Timber {
   constructor({ truck, loader, toast, thud, onDeliver }) {
     Object.assign(this, { truck, loader, toast, thud, onDeliver });
     this.logs = []; this.refT = 0; this.unloadT = 0; this.unloading = false; this.shake = 0;
-    for (let i = 0; i < 15; i++) this.refill(true);
+    if (PLACE) { for (const [x, z, yaw, n] of PLACE.logs || []) { let k = 0; for (let l = 0, w = Math.ceil((Math.sqrt(8 * n + 1) - 1) / 2); w > 0 && k < n; l++, w--) for (let i = 0; i < w && k < n; i++, k++) { const u = (i - (w - 1) / 2) * 0.45; this.make(x + Math.cos(yaw) * u, z - Math.sin(yaw) * u, yaw + (Math.random() - 0.5) * 0.03); } } }
+    else for (let i = 0; i < 15; i++) this.refill(true);
   }
   /** Xoda markazi ostidagi tayanch balandligi (yer yoki boshqa xodalar) */
   support(x, z, yaw, r, ex) {
@@ -37,6 +39,7 @@ export class Timber {
     m.position.set(x, 0, z); m.position.y = this.support(x, z, yaw, r, o); this.logs.push(o); return o;
   }
   refill(init) {
+    if (PLACE) return;
     const site = this.logs.filter(o => o.state === 'ground' && Math.hypot(o.mesh.position.x - LOG.x, o.mesh.position.z - LOG.z) < LOG.r).length;
     if (site >= (init ? 15 : 12) || this.logs.filter(o => !o.sold).length > 45) return;
     for (const s of PILE_SLOTS) {

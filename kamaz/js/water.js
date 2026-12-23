@@ -1,6 +1,7 @@
 /* Jonli suv: qurilish maydonidagi soy — "virtual quvurlar" usulidagi suv simulyatsiyasi.
    Suv yuqori quvurdan kiradi, o'zan bo'ylab oqib pastki quvurdan chiqadi. O'zan to'silsa — suv to'planib ko'tariladi,
    to'g'on ortida ko'lmak hosil bo'ladi va pastroq joydan oqib o'tadi; yangi ariq qazilsa — suv o'sha tomonga buriladi. */
+import { Post } from './post.js';
 import { THREE, G, T, scene, clamp } from './core.js';
 import { SITE, STREAM, streamZ, terrainH, inStream, WATER } from './world.js';
 import { emit, COL } from './fx.js';
@@ -108,7 +109,8 @@ export function buildWater() {
       diffuseColor.rgb = mix(col * (0.85 + 0.3 * n), vec3(0.88,0.92,0.92), clamp(foam, 0.0, 0.85));
       diffuseColor.a = smoothstep(0.012, 0.09, vWd) * (0.78 + 0.2 * smoothstep(0.1, 1.2, vWd)) + clamp(foam,0.0,1.0)*0.12;`);
   };
-  mat.depthWrite = false;
+  // suv ekrandagi aks uchun alfa kanalini pasaytiradi (post.js), chuqurlikka ham yoziladi
+  if (Post.can) { mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.SrcAlphaFactor; mat.blendDst = THREE.OneMinusSrcAlphaFactor; mat.blendSrcAlpha = THREE.ZeroFactor; mat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor; mat.alphaTest = 0.25; } else mat.depthWrite = false;
   mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = 1; mesh.frustumCulled = false; scene.add(mesh);
   const nrm = geo.attributes.normal; for (let k = 0; k < NN; k++) nrm.setXYZ(k, 0, 1, 0);
   updateMesh();

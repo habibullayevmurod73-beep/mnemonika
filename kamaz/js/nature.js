@@ -1,7 +1,8 @@
 /* Tabiat fizikasi: yerda qoladigan tuproq kesaklari va shoxlar, dumalaydigan toshlar,
    egilib sinadigan / ildizi bilan qo'poriladigan daraxtlar, tik jarning bo'lak-bo'lak qulashi. */
+import { rockGeo } from './rock.js';
 import { THREE, Q, scene, clamp, lerp, MAT, mulberry, surf } from './core.js';
-import { terrainH, land, treeCols, buildingCols, TREES, SOFT, moistAt, waterDepth } from './world.js';
+import { terrainH, land, treeCols, nearCols, TREES, SOFT, moistAt, waterDepth } from './world.js';
 import { emit, puff, COL, dust } from './fx.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -85,7 +86,7 @@ export function clod(x, y, z, vx, vy, vz, mat = 0, k = 1) {
 export const stick = (x, y, z, vx, vy, vz, k = 1) => sticks.spawn(x, y, z, vx, vy, vz, 0.018 + R() * 0.022 * k, [0.11 + R() * 0.05, 0.075, 0.045], 16 + R() * 22);
 
 /* ======================= TOSHLAR ======================= */
-const RG = [lump(11, 2, 9, 0.12, 0.86), lump(23, 2, 11, 0.16, 0.78), lump(37, 2, 8, 0.1, 0.94)];
+const RG = [rockGeo(11, 8, 0.86), rockGeo(23, 8, 0.78, 16), rockGeo(37, 8, 0.94, 10)];
 const STUMP = (() => {
   const a = [new THREE.CylinderGeometry(0.3, 0.42, 0.9, 10, 2).translate(0, 0.35, 0)]; for (let i = 0; i < 7; i++) { const t = i / 7 * 6.283 + (i % 3) * 0.2, g = new THREE.CylinderGeometry(0.03, 0.12, 0.9, 5); g.translate(0, 0.45, 0); g.rotateZ(-1.75 - (i % 2) * 0.35); g.rotateY(t); a.push(g); }
   for (let i = 0; i < 6; i++) { const t = i / 6 * 6.283, g = new THREE.ConeGeometry(0.07, 0.2 + (i % 3) * 0.12, 4); g.translate(Math.cos(t) * 0.2, 0.85, Math.sin(t) * 0.2); a.push(g); }
@@ -130,7 +131,7 @@ export class Rocks {
       }
       // qattiq to'siqlar: daraxt, bino
       for (const t of treeCols) { const dx = o.x - t.x, dz = o.z - t.z, rr = t.r + o.r * 0.8; if (Math.abs(dx) > rr || Math.abs(dz) > rr) continue; const d = Math.hypot(dx, dz) || 1e-3; if (d >= rr) continue; const vn = -(o.vx * dx + o.vz * dz) / d; if (vn > 1.5 && t.tree && o.mass * vn > 9 * t.tree.s ** 2) { N.trees.fell(t, -dx / d, -dz / d, 'snap'); o.vx *= 0.6; o.vz *= 0.6; break; } o.x += dx / d * (rr - d); o.z += dz / d * (rr - d); if (vn > 0) { o.vx += dx / d * vn * 1.2; o.vz += dz / d * vn * 1.2; } }
-      if (o.y < hh + 2.4) for (const t of buildingCols) { const dx = o.x - t.x, dz = o.z - t.z, rr = t.r + o.r * 0.8, d = Math.hypot(dx, dz); if (d < rr && d > 1e-3) { o.x += dx / d * (rr - d); o.z += dz / d * (rr - d); const vn = (o.vx * dx + o.vz * dz) / d; if (vn < 0) { o.vx -= dx / d * vn * 1.2; o.vz -= dz / d * vn * 1.2; } } }
+      if (o.y < hh + 2.4) for (const t of nearCols(o.x, o.z)) { const dx = o.x - t.x, dz = o.z - t.z, rr = t.r + o.r * 0.8, d = Math.hypot(dx, dz); if (d < rr && d > 1e-3) { o.x += dx / d * (rr - d); o.z += dz / d * (rr - d); const vn = (o.vx * dx + o.vz * dz) / d; if (vn < 0) { o.vx -= dx / d * vn * 1.2; o.vz -= dz / d * vn * 1.2; } } }
       o.x = clamp(o.x, -290, 290); o.z = clamp(o.z, -144, 144); this.roll(o, o.x - x0, o.z - z0); o.m.position.set(o.x, o.y, o.z);
     }
     // tosh toshga urilishi
@@ -142,14 +143,14 @@ export class Rocks {
   hit(o, v, N) { N.thud(Math.min(1, v * 0.12) * Math.min(1, o.r)); const m = land.matAt(o.x, o.z), n = Math.min(12, 2 + v * o.r * 1.6); for (let i = 0; i < n; i++) { const a = R() * 6.28; clod(o.x + Math.cos(a) * o.r, o.y - o.r * 0.4, o.z + Math.sin(a) * o.r, Math.cos(a) * v * 0.4, 0.8 + R() * v * 0.35, Math.sin(a) * v * 0.4, m); } for (let i = 0; i < 5; i++) puff(o.x, o.y - o.r * 0.4, o.z, rs() * 3, 0.5, rs() * 3, COL.dust, 1.8, -0.02); }
   /** Ekskavator va yuklagich cho'michi: toshni ilib olish, qo'yib yuborish */
   hands(dt, N) {
-    for (const e of [N.exc, N.wl]) {
-      const X = e === N.exc; if (!e.stoneIn) {
-        if (e !== N.active || e.load > (X ? 0.25 : 0.8) || !(X ? e.dBucket > 0.002 || e.dStick > 0.004 : e.dTilt > 0.001 || e.vf > 0.25 && e.lift < -0.25)) continue; e.tip.getWorldPosition(tA);
-        for (const o of this.list) { if (o.busy) continue; const d = Math.hypot(tA.x - o.x, tA.z - o.z), lim = X ? 1.0 : 1.15; if (d > o.r + (X ? 0.7 : 0.9) || Math.abs(tA.y - o.y) > o.r + 0.7) continue;
+    for (const e of [...N.excs, N.wl]) {
+      const X = !!e.isExc, S = X ? e.S : 1; if (!e.stoneIn) {
+        if (e !== N.active || e.load > (X ? 0.25 * e.cap : 0.8) || !(X ? e.dBucket > 0.002 || e.dStick > 0.004 : e.dTilt > 0.001 || e.vf > 0.25 && e.lift < -0.25)) continue; e.tip.getWorldPosition(tA);
+        for (const o of this.list) { if (o.busy) continue; const d = Math.hypot(tA.x - o.x, tA.z - o.z), lim = X ? 1.0 * S : 1.15; if (d > o.r + (X ? 0.7 * S : 0.9) || Math.abs(tA.y - o.y) > o.r + 0.7 * S) continue;
           if (o.r > lim) { N.toast("🪨 Bu tosh cho'michga sig'maydi — buldozer bilan suring", '#ffb74d', 'bigrock', 3); continue; }
           e.stoneIn = o; o.busy = true; e.grabA = X ? e.bucketA : 0; N.clack(0.4); N.toast("🪨 Tosh cho'michda — kuzovga yoki maydalagichga oling", '#ffd27a', 'grab', 3); break; }
       } else {
-        const o = e.stoneIn; e.bucket.localToWorld(X ? tA.set(0, 0.2 - o.r * 0.82, 0.62 + Math.max(0, o.r - 0.6) * 0.5) : tA.set(0, -0.5 + o.r * 0.8, 0.95)); const px = o.m.position.x, py = o.m.position.y, pz = o.m.position.z; o.m.position.lerp(tB.copy(tA), 1 - Math.exp(-18 * dt)); o.x = o.m.position.x; o.y = o.m.position.y; o.z = o.m.position.z;
+        const o = e.stoneIn; e.bucket.localToWorld(X ? tA.set(0, 0.2 - o.r / S * 0.82, 0.62 + Math.max(0, o.r / S - 0.6) * 0.5) : tA.set(0, -0.5 + o.r * 0.8, 0.95)); const px = o.m.position.x, py = o.m.position.y, pz = o.m.position.z; o.m.position.lerp(tB.copy(tA), 1 - Math.exp(-18 * dt)); o.x = o.m.position.x; o.y = o.m.position.y; o.z = o.m.position.z;
         const k = 0.5 / Math.max(dt, 1e-3); o.vx = (o.x - px) * k; o.vy = Math.min(0, (o.y - py) * k); o.vz = (o.z - pz) * k; if (X) e.grabA = Math.max(e.grabA, e.bucketA);
         if (X ? e.bucketA < e.grabA - 0.5 : e.tilt < -0.4) { e.stoneIn = null; o.busy = false; o.sleep = false; if (N.crusher.overHopper(o.m.position)) { N.crusher.crush(o); N.thud(0.8); } else if (!X) { o.vx += Math.sin(e.yaw) * 1.2; o.vz += Math.cos(e.yaw) * 1.2; } }
       }
@@ -238,7 +239,7 @@ export class Trees {
         if (sum / 8 > 0.62 || (mx > 1.1 && sum / 8 > 0.42)) { if (!bx && !bz) bx = 1; this.fell(t, bx, bz, 'root'); } } } }
     // texnika itarishi
     if (inp && (Math.abs(inp.y) > 0.25 || Math.abs(act.vf) > 1)) {
-      const sg = Math.abs(inp.y) > 0.25 ? Math.sign(inp.y) : Math.sign(act.vf), fx = Math.sin(act.yaw), fz = Math.cos(act.yaw), M = act.massT || (act === N.exc ? 22 : 12), F = (act === N.exc ? 48 : act.pull || 22) * Math.min(1, Math.abs(inp.y) + 0.2) + M * Math.min(5, Math.abs(act.vf ?? act.spd)) * 0.5;
+      const sg = Math.abs(inp.y) > 0.25 ? Math.sign(inp.y) : Math.sign(act.vf), fx = Math.sin(act.yaw), fz = Math.cos(act.yaw), M = act.massT || (act === N.exc ? 22 : 12), F = (act.isExc ? 48 * act.massT / 22 : act.pull || 22) * Math.min(1, Math.abs(inp.y) + 0.2) + M * Math.min(5, Math.abs(act.vf ?? act.spd)) * 0.5;
       for (const t of [...treeCols]) {
         if (!t.tree && !t.rem || Math.abs(t.x - act.x) > 7 || Math.abs(t.z - act.z) > 7) continue;
         const hit = act.circles.some(c => { const dx = t.x + (t.lx || 0) - act.x - fx * c.z, dz = t.z + (t.lz || 0) - act.z - fz * c.z; return Math.hypot(dx, dz) < c.r + t.r + 0.22 && (dx * fx + dz * fz) * sg > -0.2; }); if (!hit) continue;
@@ -248,7 +249,7 @@ export class Trees {
     }
     act.hitV = 0;
     // ekskavator cho'michi bilan urish / itarish
-    const e = N.exc; if (act === e && e.arm) { e.tip.getWorldPosition(tC); if (this.lt) { const vx = (tC.x - this.lt.x) / dt, vz = (tC.z - this.lt.z) / dt, sp = Math.hypot(vx, vz); if (sp > 0.15 && sp < 30) for (const t of [...treeCols]) { const dx = t.x + (t.lx || 0) - tC.x, dz = t.z + (t.lz || 0) - tC.z; if (Math.abs(dx) > 1.5 || Math.abs(dz) > 1.5 || tC.y > terrainH(t.x, t.z) + 5.5 || (dx * vx + dz * vz) < 0) continue; if (t.tree) this.press(t, vx / sp, vz / sp, 44, dt, sp / Math.max(1, tC.y - terrainH(t.x, t.z))); else if (t.rem && tC.y < terrainH(t.x, t.z) + 0.8) { t.pt = (t.pt || 0) + dt; if (t.pt > 0.8) this.clear(t, vx / sp, vz / sp); } } } (this.lt ||= V()).copy(tC); } else this.lt = null;
+    const e = act; if (e.isExc && e.arm) { e.tip.getWorldPosition(tC); if (this.lt) { const vx = (tC.x - this.lt.x) / dt, vz = (tC.z - this.lt.z) / dt, sp = Math.hypot(vx, vz); if (sp > 0.15 && sp < 30) for (const t of [...treeCols]) { const dx = t.x + (t.lx || 0) - tC.x, dz = t.z + (t.lz || 0) - tC.z; if (Math.abs(dx) > 1.5 || Math.abs(dz) > 1.5 || tC.y > terrainH(t.x, t.z) + 5.5 || (dx * vx + dz * vz) < 0) continue; if (t.tree) this.press(t, vx / sp, vz / sp, 44 * e.S ** 2, dt, sp / Math.max(1, tC.y - terrainH(t.x, t.z))); else if (t.rem && tC.y < terrainH(t.x, t.z) + 0.8) { t.pt = (t.pt || 0) + dt; if (t.pt > 0.8) this.clear(t, vx / sp, vz / sp); } } } (this.lt ||= V()).copy(tC); } else this.lt = null;
     // egilish va qaytish
     for (const [t, L] of this.lean) {
       const k = t.tree, B = k.B; if ((L.on -= dt) < 0) { L.w += (-26 * L.a - 1.6 * L.w) * dt; L.a += L.w * dt; if (Math.abs(L.a) < 0.004 && Math.abs(L.w) < 0.02) { this.lean.delete(t); L.a = 0; } }

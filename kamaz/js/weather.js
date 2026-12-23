@@ -1,5 +1,6 @@
 /* Ob-havo: ochiq, bulutli, yomg'ir, momaqaldiroq, qor, bo'ron, tuman. Yog'in GPU da, qor qatlami land.js da (suriladi, uyuladi, izi qoladi) */
 import { THREE, G, Q, T, MAT, scene, camera, clamp, lerp, smooth, TX } from './core.js';
+import { STY } from './style.js';
 import { land, roadZ, terrainH, WATER_Y, STREAM, inStream, swampMask, SITE, STREETS, TOWN, ASPH, TREES } from './world.js';
 import { CELL, HX, HZ, uSnow } from './land.js';
 import { grains, puffs, COL } from './fx.js';
@@ -50,14 +51,16 @@ function whiten(m) {
 let vehRoots = [];
 function prepWhite() { const skip = new Set(); for (const g of vehRoots) g.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) skip.add(m); }); const keep = new Set([MAT.steel, MAT.steelDark, MAT.concrete, MAT.black, MAT.white, MAT.wood]); scene.traverse(o => { if (o.isMesh && !o.userData.noSnow) for (const m of [].concat(o.material)) if (!skip.has(m) || keep.has(m)) if (!keep.has(m)) whiten(m); }); }
 
-const noSnow = (x, z, h) => h < WATER_Y + 0.06 && swampMask(x) > 0.05 || inStream(x, z, -1.2) && h < STREAM.WL + 0.08;
+import { PLACE } from './places.js';
+import { waterDepth } from './world.js';
+const noSnow = (x, z, h) => PLACE ? waterDepth(x, z) > 0.01 : h < WATER_Y + 0.06 && swampMask(x) > 0.05 || inStream(x, z, -1.2) && h < STREAM.WL + 0.08;
 let ready = false, white = false;
-export function initWeather(vehicles) { vehRoots = vehicles.map(v => v.group); buildFall(); ready = true; bareTrees(); if (winter() || SET.weather === 'qor' || SET.weather === 'boron') startWinter(0.28); }
+export function initWeather(vehicles) { vehRoots = vehicles.map(v => v.group); buildFall(); ready = true; bareTrees(); if (winter() || SET.weather === 'qor' || SET.weather === 'boron') startWinter(PLACE && PLACE.snow || 0.28); }
 function startWinter(g0) {
-  if (!white) { white = true; prepWhite(); } land.snowInit(noSnow); const s = land.eSaved; if (s) { land.eSaved = null; for (let k = 0; k < land.E.length; k++) if (land.E[k] > -50) land.E[k] = s.e[k] / 500; g0 = s.g; } if (land.G < g0) land.setSnow(g0);
+  if (!white) { white = true; prepWhite(); } land.snowInit(noSnow); const s = land.eSaved; if (s) { land.eSaved = null; land.eWas = true; for (let k = 0; k < land.E.length; k++) if (land.E[k] > -50) land.E[k] = s.e[k] / 500; g0 = s.g; } if (land.G < g0) land.setSnow(g0);
 }
 /* qishda bargli daraxt va butalar yalang'och */
-function bareTrees() { const w = SET.season === 'qish', set = (m, n) => { if (!m) return; const k = w ? 'twig' : n; m.map = TX[k + '_c']; m.normalMap = TX[k + '_n']; }; set(TREES.leafMat, 'leaf'); set(TREES.bushMat, 'bush'); }
+function bareTrees() { if (STY) return; const w = SET.season === 'qish', set = (m, n) => { if (!m) return; const k = w ? 'twig' : n; m.map = TX[k + '_c']; m.normalMap = TX[k + '_n']; }; set(TREES.leafMat, 'leaf'); set(TREES.bushMat, 'bush'); }
 onSet(k => { if (k === 'season') { bareTrees(); WX.left = 0; if (ready && winter()) startWinter(0.28); } if (k === 'weather') WX.left = 0; });
 export function setKind(k) { WX.kind = k; if ((k === 'qor' || k === 'boron') && ready) startWinter(0.02); }
 

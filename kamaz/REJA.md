@@ -130,3 +130,37 @@ O'lchangan (skript, RTX 4060, Ultra, 1600×900, kadr medianasi): karyer 12 ms, s
 Yuk balansi v43 bilan bir xil: Kamaz 7,52 → 7,43 m³, samosval 13,37 → 13,15 m³. 12 texnikada tasodifiy tugma sinovi: xato 0.
 
 Cheklovlar: teksturalar papkasi 33 MB (birinchi ochilishda yuklanadi); haqiqiy telefonda tekshirilmagan; relyef va daraxtlar yaqindan qaraganda baribir o'yin modeli.
+
+
+## v45 — foto-teksturalar, Blender detallari, og'irlik, tuproq oqimi (2026-12-23)
+- Teksturalar va osmon: Poly Haven (CC0) fotosuratlari, `tools/photo.py`, `tools/sky.py`.
+- Detallar: `tools/kit.py` (Blender 5.3) → `tex/kit.bin` → `js/kit.js`. 1188 m payvand choki, 821 bolt, 757 yumaloqlangan qirra; silindr boshchasi, tubi, shtok uchi, xomut, shlang uchlari. Qayta yasash: `_vid/dump.html` → `_vid/recv.py` → `_vid/kit.sh`. MUHIM: texnika geometriyasi o'zgarsa, kit.bin qayta yasalishi kerak (qism soni mos kelmasa, detal qo'yilmaydi).
+- Og'irlik: `Vehicle.heft/kick/servo` — yumshoq boshlanish va to'xtash, massaga qarab chayqalish, kuzov alohida sakraydi, gusenitsa yerga moslashadi, shlanglar tebranadi.
+- Tuproq: `fx.js stream()` uzluksiz oqim, `later()` tushish vaqti, `land.act` davomli ko'chki, `land.rut()` iz va marza.
+- Ovoz: haqiqiy yozuvlar (archive.org SSE / Red Library, USC Cinema / Sunset Editorial, CC0): `tools/snd.py` → `snd/*.ogg` (13 ta, 1,1 MB), `audio.js REC/loadReal`. Yozuv yuklanmasa sintez qoladi. Gidravlika — generator yozuvidan, tuproq — shag'al yozuvidagi qirsillashlardan terilgan. BigSoundBank audio fayllarini dastur bilan yuklash taqiqlangan (robots.txt).
+- Kamchiliklar: iz chuqurligi 0,5 m katak bilan cheklangan; telefonda sinalmagan.
+- Tahlil (keyingi bosqich nomzodlari): 1) karyer yeri bir xil va bo'sh, tuproq katagi 0,5 m — mashina atrofida 10 sm aniqlik kerak; 2) toshlar juda qora, daraxtlar sodda — skanerlangan modellar; 3) yorug'lik: aks, soya burchaklari, ho'l yer; 4) mashina kuzovi va kabina ichini Blender'da aniq shakllantirish; 5) Unreal'ga o'tish — alohida katta qaror.
+
+## v46 — mayda relyef, karyer yeri, aks, toshlar (2026-12-23)
+- `js/fine.js`: 5 sm li iz qatlami (2048², kamera bilan yuradi, ±50 m): protektor, gusenitsa, cho'mich tishi, otval, kesak; qorda ham. Saqlanmaydi, ~50 m dan uzoqda o'chadi.
+- `land.js Patch`: mashina atrofida 25 m, 12,5 sm to'r (faqat ko'rinish; hajm hisobi 0,5 m katakda qoladi). `oldTracks()` — eski izlar; karyerda nam dog', doimiy ko'lmak.
+- `post.js ssr`: ko'lmak, suv, ho'l yo'l aksi (alfa kanali — niqob). `rock.js` — yangi toshlar, 5200 tagacha mayda tosh.
+- Kabina ustuni, kamar, tutqich, plastik; oynada chang, korpus pastida loy; daraxt rangi turlicha.
+- Kamchilik: daraxt va toshlar skanerlangan emas (yuklashga ruxsat kerak); karyerda 1600×900 da kadr 20–31 ms; telefonda sinalmagan.
+
+## v47 — "Joylar": rasmlardagi 10 ta joy
+- Bosh menyu → **Joylar**: otloq, tog', karyer, daryo, ormon, qish, cho'l, kuz, tunnel, ko'l (`?joy=<id>`). Har biri erkin ish; asosiy dunyo va uning saqlanmasi alohida.
+- Kod: `js/places.js` (joylar ta'rifi), `js/placekit.js` (qoya, daraxt, suv, ko'prik, tunnel), kartochka suratlari `img/joy/`.
+- Saqlash: `yuk3d_joy_<id>` va IndexedDB `joy_<id>`. Tuzatildi: menyuga yoki boshqa joyga chiqqanda yer shakli saqlanmay qolardi (asosiy dunyoda ham).
+- Tuzatildi: tozalangan yo'l qorda oq qolishi; kamera jar ortiga va tunnel devoriga kirib ketishi.
+- Sinaldi: 10 joyda haydash va surish; qish joyida saqlab qayta ochish; tunnelga kirish; asosiy dunyo regressiyasi.
+- Sinalmagan: telefon, boshqa kompyuter, joylarda uzoq o'ynash, daryo/ko'l suvining qazilgan chuqurga oqishi.
+
+## v48 — rasmdagidek ko'rinish, ulkan va mini ekskavator
+
+- **Ko'rinish uslubi** (`js/style.js`): iliq tuproq ranglari, qirrali yon bag'irlar, qirrali archa/daraxt/buta/tosh. Sozlamalar → Grafika → "Tabiat ko'rinishi": Rasmdagidek (standart) yoki Realistik (eski ko'rinish; sahifa qayta ochiladi).
+- **Ko'l bo'yi** rasm bo'yicha qayta qurildi: pog'onali egri karyer, yetti uyum shag'al/tosh, feruza ko'l, shaftolirang osmon, qarshi qirg'oqda archazor.
+- **Jonlilik**: aylanib uchadigan qushlar, baliq halqalari, qirg'oqqa urilayotgan ko'pik chiziqlari.
+- **Karyer ekskavatori** (`[`): 180 t, 8 m³. **Mini ekskavator** (`]`): 3,6 t, 0,14 m³, oldida tayanch otvali. `Excavator({S, cap, mass, ...})` — hamma o'lchamlar S bilan ko'payadi; `js/excs.js`.
+- Sinov: ulkan bitta cho'michda Kamazga 10,3 t (sig'im 12 t; ~20 % cho'mich burilganda chetga to'kiladi), hajm farqi 0,00 m³; mini 0,13 m³ ni Kamazga to'kdi. 10 joy va asosiy dunyo xatosiz; kadr 14–44 ms (eng og'iri: Yog'och ko'prik).
+- Sinalmagan: telefon, boshqa kompyuter, uzoq o'yin, yangi mashinalar tovushi quloq bilan.
