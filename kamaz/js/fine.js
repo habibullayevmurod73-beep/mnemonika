@@ -58,8 +58,8 @@ export function smoothCut(x, z, fx, fz, W, len) {
 let lx = 1e9, lz = 0, gx = 0, gz = 1, rx = 0, rz = 0;
 const smoothK = v => v < 0.35 ? 0 : v > 0.65 ? 1 : (v - 0.35) / 0.3;
 /** Cho'mich tishlari: harakat yo'nalishi oldingi nuqtadan olinadi */
-export function teeth(x, z, rad) {
-  if (!inside(x, z)) return; const dx = x - lx, dz = z - lz, d = Math.hypot(dx, dz); if (d < 0.12) return; if (d < 1.6) { const nx = gx * 0.6 + dx / d * 0.4, nn = gz * 0.6 + dz / d * 0.4, l = Math.hypot(nx, nn) || 1; if (gx * dx + gz * dz < 0.5 * d) { gx = dx / d; gz = dz / d; rx = x; rz = z; } else { gx = nx / l; gz = nn / l; } } else { rx = x; rz = z; } lx = x; lz = z; const w = Math.min(0.75, rad * 0.95);
+export function teeth(x, z, rad, wide) {
+  if (!inside(x, z)) return; const dx = x - lx, dz = z - lz, d = Math.hypot(dx, dz); if (d < 0.12) return; if (d < 1.6) { const nx = gx * 0.6 + dx / d * 0.4, nn = gz * 0.6 + dz / d * 0.4, l = Math.hypot(nx, nn) || 1; if (gx * dx + gz * dz < 0.5 * d) { gx = dx / d; gz = dz / d; rx = x; rz = z; } else { gx = nx / l; gz = nn / l; } } else { rx = x; rz = z; } lx = x; lz = z; const w = wide ? rad : Math.min(0.75, rad * 0.95);
   rect(x, z, gx, gz, w, -Math.min(0.7, d + 0.2), 0.15, (a, b, p, i, j) => { const c = (x - rx) * gz - (z - rz) * gx + a, k = smoothK(sn(i, j, 9)); put(p, Math.cos(c * 20.9) * 9 * k + (sn(i, j, 3) - 0.5) * 26); D[p + 1] = 0; });
 }
 /** To'kilgan tuproq: iz va chiziqlar ko'milib, kesaklar paydo bo'ladi */

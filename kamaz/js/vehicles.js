@@ -128,15 +128,15 @@ export class Vehicle {
     this.y = terrainH(x, z); this.vy = 0; this.ay = 0; this._marks = null; this.place(1, true);
   }
   place(dt, snap) {
-    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), lx = fz, lz = -fx;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), lx = fz, lz = -fx, yr = snap ? 1e9 : this.y;
     const cL = this.contactL || this.halfL;   // tayanch uzunligi (gusenitsa yerga tegadigan qism)
-    const hf = terrainH(this.x + fx * cL, this.z + fz * cL), hb = terrainH(this.x - fx * cL, this.z - fz * cL);
+    const hf = terrainH(this.x + fx * cL, this.z + fz * cL, yr), hb = terrainH(this.x - fx * cL, this.z - fz * cL, yr);
     const cW = this.contactW || this.halfW;
-    const hl = terrainH(this.x + lx * cW, this.z + lz * cW), hr = terrainH(this.x - lx * cW, this.z - lz * cW);
+    const hl = terrainH(this.x + lx * cW, this.z + lz * cW, yr), hr = terrainH(this.x - lx * cW, this.z - lz * cW, yr);
     const tp = Math.atan2(hf - hb, 2 * cL), tr = Math.atan2(hl - hr, 2 * cW);
     const k = snap ? 1 : 1 - Math.exp(-10 * dt);
     this.pitch = lerp(this.pitch, tp, k); this.roll = lerp(this.roll, tr, k);
-    const ty = Math.max((hf + hb + hl + hr) / 4, terrainH(this.x, this.z) - 0.3);
+    const ty = Math.max((hf + hb + hl + hr) / 4, terrainH(this.x, this.z, yr) - 0.3);
     const ny = snap ? ty : lerp(this.y, ty, 1 - Math.exp(-16 * dt));
     if (!snap && dt > 0) { const vy = (ny - this.y) / dt; this.ay = lerp(this.ay, (vy - this.vy) / dt, 0.35); this.vy = vy; }
     this.y = ny;
@@ -666,7 +666,7 @@ export class Excavator extends Vehicle {
   /** Gidravlika: silindrlar yumshoq tezlanadi va to'xtaydi; bir nechta harakat nasos oqimini bo'lishadi; og'ir yuk va uzoq qulochda sekin;
    *  tishlar yerga botganda qarshilik; strela pastga bosilsa va yer qattiq bo'lsa — mashinaning oldi ko'tariladi */
   hydraulics(dt, inp) {
-    const S = this.S, S3 = this.S3, rt = this.rate, W = this.W, p0 = this.pose(), px = p0.x, py = p0.y, pz = p0.z, th0 = terrainH(px, pz), pen = Math.max(0, th0 - py), hd = pen > 0.03 ? land.hardAt(px, pz) : 0;
+    const S = this.S, S3 = this.S3, rt = this.rate, W = this.W, p0 = this.pose(), px = p0.x, py = p0.y, pz = p0.z, th0 = terrainH(px, pz, py), pen = Math.max(0, th0 - py), hd = pen > 0.03 ? land.hardAt(px, pz) : 0;
     const M = this.liftT(), reach = Math.hypot(px - this.x, pz - this.z), heavy = clamp(1.12 - M * reach / (42 * S3 * S), 0.28, 1), use = Math.abs(inp.boom || 0) + Math.abs(inp.stick || 0) + Math.abs(inp.bucket || 0), fl = use > 1 ? 1 / (1 + 0.28 * (use - 1)) : 1;
     const dg = 1 / (1 + Math.min(pen / S, 1) * (0.5 + 2.4 * hd)), bm = inp.boom || 0;
     const want = [(inp.swing || 0) * 1.0 * (pen > 0.25 * S ? 0.12 : 1) * rt, rt * bm * (bm > 0 ? 0.52 * heavy : 0.62) * fl, rt * (inp.stick || 0) * 0.78 * fl * dg * (inp.stick < 0 ? 0.4 + 0.6 * heavy : 1), rt * (inp.bucket || 0) * 1.25 * fl * dg], w1 = W[1], w0 = W[0], w2 = W[2];
@@ -693,8 +693,8 @@ export class Excavator extends Vehicle {
     // tayanib ko'tarilgan bo'lsa — o'z og'irligi bilan qaytadi
     const j0 = this.jack; if (this.jack > 0) this.jack = Math.max(0, this.jack - dt * (bm < 0 ? 0.02 : 0.45));
     let p = this.pose(), it = 0;
-    const flo = q => { const h = terrainH(q.x, q.z), k = land.idx(q.x, q.z), hv = land.hard(k), ls = Math.max(0, land.H[k] - land.V[k]); return Math.max(baseH(q.x, q.z) - 0.12, h - S * (hv > 0.8 ? 0.16 : hv > 0.3 ? 0.32 : 0.6 + Math.min(1, ls))); };
-    const under = p => { let u = flo(p) - p.y; for (const q of this.heel) { q.getWorldPosition(tB); const k = land.idx(tB.x, tB.z); u = Math.max(u, terrainH(tB.x, tB.z) - 0.1 * S - 0.35 * S * Math.min(1, Math.max(0, land.H[k] - land.V[k])) - tB.y); } return u; };
+    const flo = q => { const h = terrainH(q.x, q.z, q.y), k = land.idx(q.x, q.z), hv = land.hard(k), ls = Math.max(0, land.H[k] - land.V[k]); return Math.max(baseH(q.x, q.z) - 0.12, h - S * (hv > 0.8 ? 0.16 : hv > 0.3 ? 0.32 : 0.6 + Math.min(1, ls))); };
+    const under = p => { let u = flo(p) - p.y; for (const q of this.heel) { q.getWorldPosition(tB); const k = land.idx(tB.x, tB.z); u = Math.max(u, terrainH(tB.x, tB.z, tB.y) - 0.1 * S - 0.35 * S * Math.min(1, Math.max(0, land.H[k] - land.V[k])) - tB.y); } return u; };
     const press = bm < 0 && W[1] < -0.02;
     if (press) while (under(p) > 0.004 && this.jack < 0.14 && it++ < 14) { this.jack += 0.002 + Math.min(0.006, dt * 0.25); p = this.pose(); }
     const wh = W[1]; it = 0; while (under(p) > 0.01 && it++ < 60 && this.boomA < 1.08) { this.boomA += 0.006; if (W[1] < 0) W[1] = 0; p = this.pose(); }

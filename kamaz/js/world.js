@@ -262,7 +262,8 @@ export function fieldAt(x, z) { return land.inside(x, z) ? land : null; }
 /** Hozirgi yer sathi / qazib bo'lmaydigan asos / dastlabki sath */
 /** Ko'prik taxtasi: ustida yurilganda yer o'rnida shu sath */
 export const DECKS = [];
-export function terrainH(x, z) { const h = land.height(x, z); for (const d of DECKS) { const u = Math.abs(z - d.z), v = Math.abs(x - d.x); if (u < d.L / 2 && v < d.w / 2 && h < d.y) return d.y; } return h; }
+/** y — so'rayotgan narsaning balandligi: ko'prik tagida turgan texnika uchun to'shama hisobga olinmaydi */
+export function terrainH(x, z, y = 1e9) { const h = land.height(x, z); for (const d of DECKS) if (Math.abs(z - d.z) < d.L / 2 && Math.abs(x - d.x) < d.w / 2 + 1) { const q = d.at(x, z); if (h < q && y > q - 0.75) return q; } return h; }
 export function baseH(x, z) { return land.rock(x, z); }
 export function groundH(x, z) { return land.ground(x, z); }
 export function surface(x, z) {

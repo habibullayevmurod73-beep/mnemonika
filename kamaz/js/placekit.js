@@ -3,13 +3,14 @@ import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { THREE, G, Q, T, TX, MAT, scene, renderer, clamp, lerp, smooth, mulberry, box, cyl, rbox, surf, logMesh } from './core.js';
 import { PLACE as P, fbm } from './places.js';
-import { land, view, TREES, SOFT, treeCols, buildingCols, DECKS, WATER, terrainH } from './world.js';
+import { land, view, TREES, SOFT, treeCols, buildingCols, WATER, terrainH } from './world.js';
 import { HX, HZ, CELL, uPl } from './land.js';
 import { rockGeo as rockG0 } from './rock.js';
 import { STY, pineFar, leafFar, flat } from './style.js';
 const rockGeo = (s, d, y, c) => STY ? flat(rockG0(s, Math.min(d, d > 1 ? 2 : 1), y, c)) : rockG0(s, d, y, c);
 import { emit, puff, COL } from './fx.js';
 import { Post } from './post.js';
+import { Bridge, BRIDGES } from './bridge.js';
 
 const V3 = THREE.Vector3, V = (x = 0, y = 0, z = 0) => new V3(x, y, z), M4 = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), E1 = new THREE.Euler(), p1 = V(), s1 = V(), PI = Math.PI;
 const RICH = Q.grass >= 40000 ? 1 : Q.grass >= 10000 ? 0.55 : 0.25, qn = n => Math.max(1, Math.round(n * RICH));
@@ -172,12 +173,8 @@ function buildRail(o) {
   inst(LOGG, plank(), L); bags([slabGeo(5), slabGeo(8)], P.stoneMat(), S);
 }
 function buildBridge(b) {
-  DECKS.push(b); const r = P.rnd, L = [], D = [], n = Math.floor(b.L / 0.36), y = b.y; for (let i = 0; i < n; i++) { const k = 0.8 + r() * 0.35; D.push({ x: b.x + (r() - 0.5) * 0.12, y: y - 0.07, z: b.z - b.L / 2 + 0.18 + i * 0.36, ry: (r() - 0.5) * 0.02, sx: b.w + 0.3, sy: 0.14, sz: 0.33, c: new THREE.Color(k, k * 0.98, k * 0.94) }); } inst(new THREE.BoxGeometry(1, 1, 1), plank(), D);
-  const z0 = b.z - b.L / 2, z1 = b.z + b.L / 2; for (const s of [-1, -0.35, 0.35, 1]) beam(L, V(b.x + s * (b.w / 2 - 0.35), y - 0.34, z0), V(b.x + s * (b.w / 2 - 0.35), y - 0.34, z1), 0.2);
-  const m = Math.round(b.L / 4.2); for (let i = 0; i <= m; i++) { const z = lerp(z0 + 0.4, z1 - 0.4, i / m), bed = Math.min(P.gnd(b.x, z), y - 0.8) - 0.5; for (const s of [-1, 1]) { const X = b.x + s * (b.w / 2 + 0.12); beam(L, V(X, y - 0.3, z), V(X, y + 1.25, z), 0.12); beam(L, V(X, bed, z), V(X - s * 0.25, y - 0.3, z), 0.19); beam(L, V(X + s * 0.75, y - 0.3, z), V(X, y + 0.75, z), 0.07); if (i) { const p = lerp(z0 + 0.4, z1 - 0.4, (i - 1) / m); for (const h of [0.5, 1.12]) beam(L, V(X, y + h, p), V(X, y + h, z), 0.09); } } beam(L, V(b.x - b.w / 2 - 0.9, y - 0.5, z), V(b.x + b.w / 2 + 0.9, y - 0.5, z), 0.17); if (i && i < m) { beam(L, V(b.x - b.w / 2, bed + 0.6, z), V(b.x + b.w / 2, y - 0.6, z), 0.09); beam(L, V(b.x + b.w / 2, bed + 0.6, z), V(b.x - b.w / 2, y - 0.6, z), 0.09); } }
-  for (const s of [-1, 1]) beam(L, V(b.x + s * (b.w / 2 - 0.12), y + 0.1, z0), V(b.x + s * (b.w / 2 - 0.12), y + 0.1, z1), 0.13); inst(LOGG, plank(), L);
-  for (let z = z0; z <= z1; z += 0.8) for (const s of [-1, 1]) solid(b.x + s * (b.w / 2 + 0.35), z, 0.35);
-  const S = []; for (const e of [z0, z1]) for (let i = 0; i < 16; i++) { const s = 0.7 + r() * 0.9, X = b.x + (r() - 0.5) * (b.w + 5), Z = e + (e < b.z ? 1 : -1) * (0.6 + r() * 2.2); S.push({ x: X, y: Math.min(P.gnd(X, Z) + s * 0.2, y - 0.5 - s * 0.35), z: Z, ry: r() * 6, sx: s, sy: s * 0.7, sz: s }); } bags([slabGeo(11), slabGeo(14)], P.stoneMat(), S);
+  const r = P.rnd, z0 = b.z - b.L / 2, z1 = b.z + b.L / 2; new Bridge(b, { mat: plank(), logg: LOGG, river: P.river, gnd: P.gnd });
+  const S = []; for (const e of [z0, z1]) for (let i = 0; i < 16; i++) { const s = 0.7 + r() * 0.9, X = b.x + (r() - 0.5) * (b.w + 5), Z = e + (e < b.z ? 1 : -1) * (0.6 + r() * 2.2); S.push({ x: X, y: Math.min(P.gnd(X, Z) + s * 0.2, b.y - 0.5 - s * 0.35), z: Z, ry: r() * 6, sx: s, sy: s * 0.7, sz: s }); } bags([slabGeo(11), slabGeo(14)], P.stoneMat(), S);
 }
 /** Karyer labi bo'ylab setka to'siq */
 function buildRing(o) {
@@ -304,5 +301,5 @@ export function dressSnow() {
   if (!P || !P.clear || !land.E || land.eWas) return;   // saqlangan qor bo'lsa, yo'l qayta ochilmaydi
   const { E } = land, G0 = land.G; land.each(-HX + 2, HX - 2, -HZ + 2, HZ - 2, (k, x, z) => { if (E[k] < -50) return; const [d, s] = P.clear(x, z), n = fbm(x * 0.5, z * 0.5) - 0.5; if (d > 4) return; const done = x < P.clearTo + 1.5 * n; if (!done) return; if (d + n * 0.8 < 0) E[k] = -G0 + Math.max(0, n * 0.12 - 0.01); else E[k] += (s > 0 ? 0.62 : 0.5) * Math.exp(-(((d - 1.1) / 0.95) ** 2)) * (0.75 + n * 1.2); });
 }
-export function tickPlace(dt, t, cam, active, vehicles) { for (const f of TICK) f(dt, t, cam, active, vehicles); }
+export function tickPlace(dt, t, cam, active, vehicles) { for (const b of BRIDGES) b.update(dt, vehicles, active); for (const f of TICK) f(dt, t, cam, active, vehicles); }
 void smooth; void rbox; void logMesh; void TX;

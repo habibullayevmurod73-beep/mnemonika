@@ -36,6 +36,7 @@ import { WX, KINDS, initWeather, updateWeather, trafficTracks, glassTick, SnowJo
 import { buildWater, updateWater, waterStats } from './water.js';
 import { PLACE } from './places.js';
 import { buildPlace, dressSnow, tickPlace } from './placekit.js';
+import { BRIDGES } from './bridge.js';
 /* Joy rejimida shahar, ferma va ishlarga tegishli narsalar sahnaga emas, ko'rinmas omborga tushadi */
 const limbo = new THREE.Group(), scAdd = scene.add; const hideLegacy = on => { if (PLACE) scene.add = on ? function (...a) { limbo.add(...a); return scene; } : scAdd; };
 
@@ -73,7 +74,7 @@ scene.fog = new THREE.Fog(FOG_CLEAR.clone(), 120, 650);
 /* ---------------- Dunyoni qurish ---------------- */
 if (!PLACE) { prepTownLand(); prepJobs(); } land.snapshot();
 const LAND_KEY = PLACE ? 'joy_' + PLACE.id : 'land_v1'; land.unpack(await idbGet(LAND_KEY)); land.saveDirty = false;
-const saveLand = () => { if (G.noSave || !land.saveDirty || !started) return; flushFalls(); land.saveDirty = false; return idbSet(LAND_KEY, land.pack()); };
+const saveLand = () => { if (G.noSave || !land.saveDirty || !started) return; if (dozer.heap && dozer.heap.vol > 0.05) { if (!document.hidden && Math.abs(dozer.spd) > 0.1) return; dozer.dropHeap(); } flushFalls(); land.saveDirty = false; return idbSet(LAND_KEY, land.pack()); };
 buildTerrain(); buildVegetation(); if (PLACE) buildPlace(); else { buildProps(); buildScenery(); buildWater(); buildTown(addTree); buildFarm(); }
 for (const b of buildingCols) land.lock(b.x, b.z, b.r + 0.6);
 
@@ -202,13 +203,14 @@ function hitBucket(e, dt) {
     for (const c of o.hull || o.circles) { const dx = o.x + ofx * c.z + ofz * (c.x || 0) - P.x, dz = o.z + ofz * c.z - ofx * (c.x || 0) - P.z, rr = c.r * 0.92 + 0.35 * S, d = Math.hypot(dx, dz); if (d >= rr || d < 1e-3) continue;
       if (mv && shoveVeh(e, o, dx / d, dz / d, rr - d, c.z, F, dt) >= 1) stop = true; }
   }
+  for (const b of BRIDGES) { const q = ps[0], l = e._bt || q, k = 1 / Math.max(dt, 1e-3); if (b.hit(e, dt, true, { vx: clamp((q.x - l.x) * k, -4, 4), vy: clamp((q.y - l.y) * k, -4, 4), vz: clamp((q.z - l.z) * k, -4, 4) }) && mv) stop = true; } e._bt = ps[0];
   if (stop && e._pa) { ARMK.forEach((k, j) => { e[k] = e._pa[j]; e.W[j] = 0; }); e.applyArm(); } else e._pa = ARMK.map(k => e[k]);
 }
 /** Shu nuqtada boshqa texnika bormi — cho'mich uning tagini kovlamaydi, itaradi */
 const vehAt = (v, x, z, r) => vehicles.some(o => o !== v && Math.hypot(o.x - x, o.z - z) < 9 && (o.hull || o.circles).some(c => Math.hypot(o.x + Math.sin(o.yaw) * c.z + Math.cos(o.yaw) * (c.x || 0) - x, o.z + Math.cos(o.yaw) * c.z - Math.sin(o.yaw) * (c.x || 0) - z) < c.r + r));
 let cdt = 1 / 60;
 function collide(v, dt = cdt) {
-  hitVehicles(v, dt); const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), pas = v !== active;
+  hitVehicles(v, dt); for (const b of BRIDGES) b.hit(v, dt, v === active); const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), pas = v !== active;
   for (const c of v.circles) {
     let cx = v.x + fx * c.z, cz = v.z + fz * c.z;
     const push = (ox, oz, or) => {
@@ -295,6 +297,7 @@ function deliverStone() { state.gotStones++; state.totalStones++; state.money +=
 let trip = null, rush = null, rushT = 75, cardT = 0;
 const tripRef = () => trip;
 const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const starsHtml = n => `<div class="stars">${[0, 1, 2].map(i => `<i class="${i < n ? 'on' : ''}">⭐</i>`).join('')}</div>`;
 function showCard(html, sec = 6) { const c = $('card'); c.innerHTML = html; c.classList.remove('hide'); c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; cardT = sec; }
 function chime(ok = true) { (ok ? [660, 880, 1320] : [440, 330]).forEach((f, i) => SND.tone(f, f, 0.45, 0.16, 'triangle', i * 0.12)); }
 function tripLogic(dt) {
@@ -426,7 +429,7 @@ function excavatorLogic(dt, e) {
   if (f && !vehAt(e, tA.x, tA.z, 0.2) && !e.stoneIn && !e.sling && e.load < CP && my > -0.7 && tA.y < terrainH(tA.x, tA.z) + 0.15 * S) {
     const dig = CP * (Math.max(0, e.dBucket) * 0.8 + Math.max(0, e.dStick) * (e.grading ? 0 : 0.4)) * (1 - 0.45 * land.hardAt(tA.x, tA.z));
     if (dig > 0) {
-      const got = f.remove(tA.x, tA.z, Math.min(dig, CP - e.load), 0.85 * S);
+      const dy = e.yaw + e.swing, got = land.cut(tA.x, tA.z, Math.sin(dy), Math.cos(dy), 0.63 * S, 0.62 * S, 0.12 * S, tA.y, Math.min(dig * 1.35, CP - e.load));
       if (got > 0) { if (e.load < 0.15 * CP) e.mat = land.lastMat; e.soil.setMat(LOAD_MAT[e.mat ?? 1]); } e.load += got;
       if (got > 0) { disturb(tA.x, tA.z); if (Math.random() < 0.35) clod(tA.x + (Math.random() - 0.5) * 1.1 * S, tA.y + 0.4, tA.z + (Math.random() - 0.5) * 1.1 * S, (Math.random() - 0.5) * 1.6, 0.6 + Math.random(), (Math.random() - 0.5) * 1.6, e.mat ?? 0); }
       if (got > 0) for (let i = 0; i < (S > 1 ? 7 : 2); i++) emit(tA.x + (Math.random() - 0.5) * S, tA.y + 0.2, tA.z, (Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2, MAT_COL[e.mat ?? 1], 0.7, 1);
@@ -461,7 +464,7 @@ function wheelLoaderLogic(dt) {
   if (f && !vehAt(e, tA.x + Math.sin(e.yaw) * 0.8, tA.z + Math.cos(e.yaw) * 0.8, 1.3) && !e.stoneIn && e.load < e.cap && e.tilt > -0.35 && tA.y < terrainH(tA.x, tA.z) + 0.3) {
     const dig = (Math.max(0, vf) * 0.45 + Math.max(0, e.dTilt) * 6 + (e.lift > -0.3 || Math.abs(vf) < 0.05 ? 0 : 0.05)) * dt * 0.9;
     if (dig > 0) {
-      const got = f.remove(tA.x + Math.sin(e.yaw) * 0.3, tA.z + Math.cos(e.yaw) * 0.3, Math.min(dig, e.cap - e.load), 1.35);
+      const got = land.cut(tA.x, tA.z, Math.sin(e.yaw), Math.cos(e.yaw), 1.42, 0.75, 0.3, tA.y, Math.min(dig, e.cap - e.load));
       if (got > 0) { if (e.load < 0.15 * (e.cap || 1)) e.mat = land.lastMat; e.soil.setMat(LOAD_MAT[e.mat ?? 1]); } e.load += got; if (got > 0) {   // uyumga qancha chuqur kirsa, qarshilik shuncha katta: strelani ko'tarib borish kerak
         e.pen = clamp(terrainH(tA.x + Math.sin(e.yaw) * 0.9, tA.z + Math.cos(e.yaw) * 0.9) - tA.y, 0, 2); const m = Math.max(0, 1 - dt * (1.2 + 2.4 * e.pen)); e.vx *= m; e.vz *= m; if (e.pen > 1.1 && e === active && Math.abs(vf) < 0.5) toast("⬆ Uyum qarshilik qilyapti — strelani ozgina ko'taring", '#ffd27a', 'crowd', 5); }
       if (got > 0 && Math.random() < 0.4) { const u = (Math.random() - 0.5) * 2.8; disturb(tA.x, tA.z); clod(tA.x + Math.cos(e.yaw) * u, tA.y + 0.7, tA.z - Math.sin(e.yaw) * u, Math.sin(e.yaw) * 0.8 + (Math.random() - 0.5), 0.6 + Math.random() * 0.8, Math.cos(e.yaw) * 0.8 + (Math.random() - 0.5), e.mat ?? 0); }
@@ -807,6 +810,7 @@ function updateCamera(dt, first) {
 }
 
 /* ---------------- Ovoz ---------------- */
+setTimeout(() => { for (const b of BRIDGES) b.cb = { crack: (v, p) => playCrack(v, p), thud: v => playThud(v), creak: () => SND.sample('creak' + (Math.random() < 0.5 ? 0 : 1), 0.5, 0.7 + Math.random() * 0.3), toast }; });
 const thunder = SND.thunder, playCrack = SND.crack, initAudio = SND.initAudio, burst = SND.burst;
 const airBrake = () => { if (Math.abs(active.vf) < 1.5) SND.airBrake(); };
 const playThud = (v = 1) => SND.thud(v);
@@ -1068,7 +1072,7 @@ function toggleMap(on) {
 }
 $('mapBtn').onclick = () => toggleMap();
 function openJobs() {
-  if (PLACE) { const w = $('joblist'); $('jobs').querySelector('h2').textContent = `📋 ${PLACE.n} — vazifalar`; w.innerHTML = goals.listHtml(); w.querySelectorAll('button[data-job]').forEach(b => b.onclick = () => { if (b.dataset.job !== 'reset') { goals.select(+b.dataset.job); $('jobs').classList.add('hide'); return; } if (!b.dataset.y) { b.dataset.y = 1; b.textContent = 'Ha, qaytarish'; return; } G.noSave = true; localStorage.removeItem(SAVE_KEY); idbSet(LAND_KEY, null).then(() => location.reload()); }); $('jobs').classList.remove('hide'); return; }
+  if (PLACE) { const w = $('joblist'); $('jobs').querySelector('h2').textContent = `📋 ${PLACE.n} — vazifalar`; w.innerHTML = goals.listHtml(); if (BRIDGES.length) { const h = BRIDGES[0].hurt; w.insertAdjacentHTML('beforeend', `<div class="up job"><div class="ic">🌉</div><div class="t"><b>Ko'prikni tiklash</b><span>${h ? "Singan ko'prik yangidan yig'iladi. Ustida va tagida texnika bo'lmasin." : "Ko'prik butun. Buzilsa, shu yerdan tiklaysiz."}</span></div><button id="brFix" ${h ? '' : 'disabled'}>Tiklash</button></div>`); $('brFix').onclick = () => { const b = BRIDGES[0].b; if (vehicles.some(v => Math.abs(v.x - b.x) < b.w / 2 + 2 && Math.abs(v.z - b.z) < b.L / 2 - 1)) { toast("Avval texnikani ko'prik ostidan chiqaring", '#ffb74d'); return; } BRIDGES[0].repair(); toast("🌉 Ko'prik tiklandi", '#7ee081'); $('jobs').classList.add('hide'); }; } w.querySelectorAll('button[data-job]').forEach(b => b.onclick = () => { if (b.dataset.job !== 'reset') { goals.select(+b.dataset.job); $('jobs').classList.add('hide'); return; } if (!b.dataset.y) { b.dataset.y = 1; b.textContent = 'Ha, qaytarish'; return; } G.noSave = true; localStorage.removeItem(SAVE_KEY); idbSet(LAND_KEY, null).then(() => location.reload()); }); $('jobs').classList.remove('hide'); return; }
   const w = $('joblist'); w.innerHTML = roads.listHtml();
   w.querySelectorAll('button[data-job]').forEach(b => b.onclick = () => { roads.select(b.dataset.job); $('jobs').classList.add('hide'); });
   { const [t, p, k] = farm.text(); w.insertAdjacentHTML('beforeend', `<div class="up job"><div class="ic">🚜</div><div class="t"><b>Ferma: ${t.slice(t.indexOf(' ') + 1)}</b><span>Tayyor: ${p}%${k ? ` · traktorga ${k} ulang` : ''} · poddonlarni do'konga eltish: ${state.pals || 0} ta</span></div></div>`); }
