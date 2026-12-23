@@ -7,7 +7,9 @@ const REP = 0.72, _q = new THREE.Quaternion(), _u = new THREE.Vector3(), _m = ne
 const at = (L, z) => { let r = 1e9; for (let i = 1; i < L.length; i++) { const a = L[i - 1], b = L[i], lo = Math.min(a[0], b[0]), hi = Math.max(a[0], b[0]); if (z < lo - 1e-6 || z > hi + 1e-6) continue; const t = Math.abs(b[0] - a[0]) < 1e-6 ? 0 : (z - a[0]) / (b[0] - a[0]); r = Math.min(r, a[1] + (b[1] - a[1]) * t); } if (r > 1e8) r = z < Math.min(L[0][0], L[L.length - 1][0]) ? (L[0][0] < L[L.length - 1][0] ? L[0] : L[L.length - 1])[1] : (L[0][0] > L[L.length - 1][0] ? L[0] : L[L.length - 1])[1]; return r; };
 const hash = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
 const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y); let a = x - i, b = y - j; a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b); return (hash(i, j) * (1 - a) + hash(i + 1, j) * a) * (1 - b) + (hash(i, j + 1) * (1 - a) + hash(i + 1, j + 1) * a) * b; };
-let CG = null; function clodGeo() {
+/** Bo'sh tuproq yuzasining doimiy notekisligi, metr */
+export const soilNoise = (u, v) => (vn(u * 3.1 + 5, v * 3.1) - 0.5) * 0.14 + (vn(u * 7.7, v * 7.7 + 9) - 0.5) * 0.075 + (Math.abs(vn(u * 17 + 3, v * 17) - 0.5) - 0.25) * 0.055;
+let CG = null; export function clodGeo() {
   if (CG) return CG; const g = new THREE.IcosahedronGeometry(1, 1), P = g.attributes.position, N = new Map();
   for (let i = 0; i < P.count; i++) { const k = [P.getX(i), P.getY(i), P.getZ(i)].map(v => v.toFixed(3)).join(); if (!N.has(k)) N.set(k, 0.72 + 0.5 * hash(N.size, 7)); const f = N.get(k); P.setXYZ(i, P.getX(i) * f, P.getY(i) * f * 0.8, P.getZ(i) * f); }
   g.computeVertexNormals(); return CG = g;

@@ -2,6 +2,7 @@
    Kinematika, qazish va gidravlika Excavator sinfidan; korpus, kabina va jihozlar bu yerda metrlarda alohida yasalgan. Kabinalar bo'sh. */
 import { THREE, MAT, box, rbox, cyl, mesh, sideProfile, lerp, clamp } from './core.js';
 import { Excavator, planBody, lamp } from './vehicles.js';
+import { cutParts, cabHide } from './cockpit.js';
 import { roundPlan as RR, guard, ladder, pipe, hose, shellCab } from './parts.js';
 import { wiper } from './cockpit.js';
 import { opInterior } from './cabin.js';
@@ -31,18 +32,18 @@ export class GiantExcavator extends Excavator {
         guard(h, [[2.8, T, -0.9], [2.8, T, -2.3], [2.8, T, -3.7], [2.8, T, -5.05], [1.0, T, -5.05], [-1.0, T, -5.05], [-2.8, T, -5.05], [-2.8, T, -3.7], [-2.8, T, -2.3], [-2.8, T, -0.9]], 1.05, MAT.yellowDark, 0.028);
         // o'ng old: bak, gidravlika baki, zinapoya
         rbox(h, [1.55, 1.75, 2.5], [-2.1, 1.2, 0.95], Y, 0.1); box(h, [0.02, 1.4, 0.02], [-2.885, 1.2, 0.9], K, false); deck(h, -2.85, -1.36, -0.35, 2.2, 2.1); cyl(h, 0.13, 0.13, 0.12, [-2.1, 2.18, 0.2], K, [0, 0, 0], 18, false);
-        guard(h, [[-1.42, 2.1, 2.15], [-2.8, 2.1, 2.15], [-2.8, 2.1, 0.9], [-2.8, 2.1, -0.35]], 1.0, MAT.yellowDark, 0.026); ladder(h, [-2.1, 2.12, -0.42], [-2.1, 2.95, -0.7], 0.5, 4, MAT.yellowDark); lamp(h, MAT.lamp, [0.3, 0.16, 0.03], [-2.5, 1.75, 2.215]); lamp(h, MAT.lamp, [0.3, 0.16, 0.03], [-1.7, 1.75, 2.215]);
+        cabHide(h, () => { guard(h, [[-1.42, 2.1, 2.15], [-2.8, 2.1, 2.15], [-2.8, 2.1, 0.9], [-2.8, 2.1, -0.35]], 1.0, MAT.yellowDark, 0.026); }); ladder(h, [-2.1, 2.12, -0.42], [-2.1, 2.95, -0.7], 0.5, 4, MAT.yellowDark); lamp(h, MAT.lamp, [0.3, 0.16, 0.03], [-2.5, 1.75, 2.215]); lamp(h, MAT.lamp, [0.3, 0.16, 0.03], [-1.7, 1.75, 2.215]);
         // kabina tagi (shkaf), old yo'lak va yon narvon
         const F = 1.95; rbox(h, [1.72, F - 0.34, 2.5], [2.05, (F + 0.3) / 2, 0.85], Y, 0.08); for (const z of [0.0, 0.85, 1.7]) { box(h, [0.02, 1.2, 0.7], [2.915, 1.15, z], MAT.yellowDark, false); rbox(h, [0.04, 0.14, 0.06], [2.93, 1.15, z + 0.26], D, 0.012, false); }
         deck(h, 1.15, 3.55, 2.12, 2.75, F); deck(h, 2.98, 3.6, -0.75, 2.12, F); box(h, [0.1, 0.12, 3.3], [3.55, F - 0.08, 1.0], C); for (const z of [-0.4, 1.0, 2.5]) { const q = box(h, [0.8, 0.09, 0.09], [3.18, F - 0.35, z], C, false); q.rotation.z = 0.75; }
-        guard(h, [[1.2, F, 2.72], [2.3, F, 2.72], [3.55, F, 2.72], [3.55, F, 1.4], [3.55, F, 0.1]], 1.05, MAT.yellowDark, 0.028);
-        ladder(h, [3.3, -1.15, -0.78], [3.3, F, -0.78], 0.5, 11, MAT.yellowDark); for (const s of [-0.27, 0.27]) pipe(h, [[3.3 + s, F, -0.78], [3.3 + s, F + 0.95, -0.78], [3.3 + s, F + 0.95, -0.45], [3.3 + s, F, -0.45]], 0.024, MAT.yellowDark, true); ladder(h, [2.5, F, -0.62], [2.5, T, -0.78], 0.5, 5, MAT.yellowDark);
+        cutParts(h, () => { guard(h, [[1.2, F, 2.72], [2.3, F, 2.72], [3.55, F, 2.72], [3.55, F, 1.4], [3.55, F, 0.1]], 1.05, MAT.yellowDark, 0.028); }); { const n = h.children.length; guard(h, [[3.55, F, 1.4], [3.55, F, 0.75], [3.55, F, 0.1]], 1.05, MAT.yellowDark, 0.028); for (let i = n; i < h.children.length; i++) h.children[i].userData.keep = h.children[i].userData.nocab = true; }
+        cabHide(h, () => { ladder(h, [3.3, -1.15, -0.78], [3.3, F, -0.78], 0.5, 11, MAT.yellowDark); for (const s of [-0.27, 0.27]) pipe(h, [[3.3 + s, F, -0.78], [3.3 + s, F + 0.95, -0.78], [3.3 + s, F + 0.95, -0.45], [3.3 + s, F, -0.45]], 0.024, MAT.yellowDark, true); ladder(h, [2.5, F, -0.62], [2.5, T, -0.78], 0.5, 5, MAT.yellowDark); });
         // kabina: baland, tosh to'siqli, bo'sh
         shellCab(h, { x0: 1.32, x1: 2.88, side: [[-0.45, F], [-0.45, F + 2.05], [1.75, F + 2.05], [2.02, F + 1.1], [2.02, F + 0.45], [1.95, F]], windows: [[[-0.3, F + 0.95], [-0.3, F + 1.9], [0.35, F + 1.9], [0.35, F + 0.95]], [[0.48, F + 0.45], [0.48, F + 1.9], [1.68, F + 1.9], [1.91, F + 1.08], [1.91, F + 0.45]]], front: [[1.78, F + 2.04], [2.04, F + 1.1], [2.04, F + 0.42]], rear: [-0.43, F, F + 2.0, F + 0.95], roof: [-0.55, 1.95, F + 2.13, 0.15, 0.16], body: Y });
         box(h, [1.56, 0.4, 0.05], [2.1, F + 0.2, 1.99], Y, false);
-        for (let k = 0; k < 6; k++) pipe(h, [[1.42 + k * 0.27, F + 2.0, 2.0], [1.42 + k * 0.27, F + 1.25, 2.16]], 0.016, K); pipe(h, [[1.38, F + 1.25, 2.16], [2.82, F + 1.25, 2.16]], 0.022, K); pipe(h, [[1.38, F + 2.0, 2.0], [2.82, F + 2.0, 2.0]], 0.022, K);
+        cutParts(h, () => { for (let k = 0; k < 6; k++) pipe(h, [[1.42 + k * 0.27, F + 2.0, 2.0], [1.42 + k * 0.27, F + 1.25, 2.16]], 0.016, K); pipe(h, [[1.38, F + 1.25, 2.16], [2.82, F + 1.25, 2.16]], 0.022, K); pipe(h, [[1.38, F + 2.0, 2.0], [2.82, F + 2.0, 2.0]], 0.022, K); });          // oldingi himoya panjarasi olib tashlandi: ko'rinish ochiq
         rbox(h, [0.9, 0.24, 0.8], [2.1, F + 2.32, 0.1], MAT.white, 0.05); for (const x of [1.5, 1.9, 2.3, 2.7]) { rbox(h, [0.28, 0.16, 0.12], [x, F + 2.3, 1.85], K, 0.03, false); lamp(h, MAT.lamp, [0.23, 0.12, 0.02], [x, F + 2.3, 1.92]); } cyl(h, 0.08, 0.1, 0.2, [2.7, F + 2.32, -0.3], MAT.amber, [0, 0, 0], 14, false);
-        for (const x of [1.18, 3.62]) { pipe(h, [[x, F + 0.05, 2.7], [x, F + 1.75, 2.7]], 0.02, K); rbox(h, [0.3, 0.44, 0.06], [x, F + 1.6, 2.72], MAT.plastic, 0.03, false); box(h, [0.26, 0.39, 0.012], [x, F + 1.6, 2.68], MAT.mirror, false); }
+        for (const x of [1.18, 3.62]) { const mir = () => { pipe(h, [[x, F + 0.05, 2.7], [x, F + 1.75, 2.7]], 0.02, K); rbox(h, [0.3, 0.44, 0.06], [x, F + 1.6, 2.72], MAT.plastic, 0.03, false); box(h, [0.26, 0.39, 0.012], [x, F + 1.6, 2.672], MAT.mirror, false); }; x < 2 ? cabHide(h, mir) : mir(); }   // o'ng ko'zgu cho'michni to'sadi: ichkaridan ko'rinmaydi
         const ck = this.ck = opInterior(h, 2.1, F + 0.03, 0.5, { hw: 0.62, zf: 1.35, h: 1.9, tracks: true, ozf: 0.9 }); ck.wipers = [{ arm: wiper(h, [1.65, F + 0.55, 2.08], 0.95, 0), rest: -1.5, dir: 1, sweep: 1.5 }]; ck.wst = { ph: 0 };
       } });
     this.rearZ = 7; this.rearY = 2.6; this.pull = 90; this.boomA = 0.75;
@@ -50,7 +51,7 @@ export class GiantExcavator extends Excavator {
     const b = this.boom; for (const s of [-1, 1]) { rbox(b, [0.08, 0.2, 0.2], [s * 0.33, 0.62, 3.3], K, 0.02, false); lamp(b, MAT.lamp, [0.06, 0.15, 0.02], [s * 0.33, 0.62, 3.41]); }
     this.applyArm();
   }
-  cabView() { return { frame: this.houseG, pos: [2.1, 3.27, 0.46], pitch: -0.36 }; }
+  cabView() { return { frame: this.houseG, pos: [2.1, 3.3, 1.0], pitch: -0.32 }; }
 }
 
 export class MiniExcavator extends Excavator {
@@ -77,5 +78,5 @@ export class MiniExcavator extends Excavator {
     this.applyArm();
   }
   tickX(dt) { const w = this.arm && Math.abs(this.spd) < 0.1 ? 1 : 0; this.wk = w ? 3 : Math.max(0, (this.wk || 0) - dt); if (Math.abs(this.spd) > 0.15) this.wk = 0; this.blA = lerp(this.blA, this.wk > 0 ? 1 : 0, 1 - Math.exp(-3 * dt)); this.bl.rotation.x = lerp(-0.24, 0.02, clamp(this.blA, 0, 1)); }
-  cabView() { return { frame: this.houseG, pos: [0.11, 1.3, -0.14], pitch: -0.34 }; }
+  cabView() { return { frame: this.houseG, pos: [0.11, 1.32, 0.02], pitch: -0.34 }; }
 }

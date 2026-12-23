@@ -1,4 +1,5 @@
 /* Dunyo: relyef, qum maydonlari, osmon, bulutlar, suv, o'simliklar, binolar */
+import { clodGeo, soilNoise } from './soil.js';
 import { Post } from './post.js';
 import { STY, pineLP, leafLP, bushLP, folLP, flat } from './style.js';
 import { PLACE } from './places.js';
@@ -147,12 +148,16 @@ export class SandField {
     Object.assign(this, { cx, cz, w, d, nx, nz, y0, maxH, hide, wall, lip, out: [0, 0, 0], still: false });
     this.h = new Float32Array(nx * nz);
     this.cw = w / (nx - 1); this.cd = d / (nz - 1); this.area = this.cw * this.cd;
-    const geo = new THREE.PlaneGeometry(w, d, nx - 1, nz - 1); geo.rotateX(-Math.PI / 2);
+    const K = this.K = Q.tex < 512 ? 2 : 3, vx = this.vx = (nx - 1) * K + 1, vz = this.vz = (nz - 1) * K + 1, geo = new THREE.PlaneGeometry(w, d, vx - 1, vz - 1); geo.rotateX(-Math.PI / 2);   // ko'rinadigan yuza hisob to'ridan mayda
     const pos = geo.attributes.position, uv = geo.attributes.uv;
     for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + cx) * uvScale, (pos.getZ(i) + cz) * uvScale);
     this.mesh = new THREE.Mesh(geo, mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true;
     this.mesh.position.set(cx, y0, cz); this.mesh.userData.keep = true; parent.add(this.mesh);
     this.B = new Float32Array(nx * nz); if (base) for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) this.B[j * nx + i] = base(cz + (j - (nz - 1) / 2) * this.cd);   // pol shakli (orqadagi ko'tarilgan lab)
+    // kesakli yuza: doimiy notekislik va ustida yotgan kesaklar
+    this.N = new Float32Array(vx * vz); for (let i = 0; i < pos.count; i++) { const x = pos.getX(i) + cx, z = pos.getZ(i) + cz; this.N[i] = soilNoise(x, z); }
+    const D = this.D = [], r = mulberry(131 + nx), nC = Q.tex < 512 ? 90 : 260; for (let i = 0; i < nC; i++) { const q = r(), big = i % 8 === 0; D.push({ x: (r() - 0.5) * w * 0.94, z: (r() - 0.5) * d * 0.95, r: big ? 0.05 + q * 0.06 : 0.016 + q * q * 0.036, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 6.28, r() * 6.28, r() * 6.28)) }); }
+    const C = this.cl = new THREE.InstancedMesh(clodGeo(), mat, nC); C.castShadow = C.receiveShadow = true; C.userData.keep = true; C.frustumCulled = false; C.visible = false; this.mesh.add(C);
     this.dirty = true; this._vol = 0;
   }
   fill(fn) { for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) this.h[j * this.nx + i] = Math.max(0, fn(this.cx + (i - (this.nx - 1) / 2) * this.cw, this.cz + (j - (this.nz - 1) / 2) * this.cd)); this.dirty = true; }
@@ -232,12 +237,17 @@ export class SandField {
   scale(k) { for (let i = 0; i < this.h.length; i++) this.h[i] *= k; this.still = false; this.dirty = true; }
   clear() { this.h.fill(0); this.still = false; this.dirty = true; }
   update() {
+    if (this.cl.material !== this.mesh.material) this.cl.material = this.mesh.material;
     if (!this.dirty) return; this.dirty = false;
-    const pos = this.mesh.geometry.attributes.position;
-    for (let i = 0; i < this.h.length; i++) pos.setY(i, this.h[i] > 0.004 ? this.h[i] + this.B[i] : this.hide);
-    pos.needsUpdate = true; this.mesh.geometry.computeVertexNormals();
+    const { K, vx, vz, nx, nz, h, B, N, w, d } = this, g = this.mesh.geometry, P = g.attributes.position.array, no = g.attributes.normal.array, dx = w / (vx - 1), dz = d / (vz - 1); let any = false;
+    for (let j = 0; j < vz; j++) { const jj = Math.min(nz - 2, (j / K) | 0), tz = j / K - jj; for (let i = 0; i < vx; i++) { const ii = Math.min(nx - 2, (i / K) | 0), tx = i / K - ii, k = jj * nx + ii, a = (1 - tx) * (1 - tz), b = tx * (1 - tz), c = (1 - tx) * tz, e = tx * tz, q = h[k] * a + h[k + 1] * b + h[k + nx] * c + h[k + nx + 1] * e, v = j * vx + i;
+      if (q > 0.004) { any = true; P[v * 3 + 1] = q + B[k] * a + B[k + 1] * b + B[k + nx] * c + B[k + nx + 1] * e + N[v] * Math.min(1, q * 4); } else P[v * 3 + 1] = this.hide; } }
+    for (let j = 0; j < vz; j++) for (let i = 0; i < vx; i++) { const v = j * vx + i, a = i ? v - 1 : v, b = i < vx - 1 ? v + 1 : v, c = j ? v - vx : v, e = j < vz - 1 ? v + vx : v, sx = (P[b * 3 + 1] - P[a * 3 + 1]) / ((b - a) * dx), sz = (P[e * 3 + 1] - P[c * 3 + 1]) / ((e - c) / vx * dz), l = 1 / Math.hypot(sx, 1, sz); no[v * 3] = -sx * l; no[v * 3 + 1] = l; no[v * 3 + 2] = -sz * l; }
+    g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true; this.cl.visible = any; if (!any) return;
+    for (let i = 0; i < this.D.length; i++) { const o = this.D[i], v = Math.round((o.z / d + 0.5) * (vz - 1)) * vx + Math.round((o.x / w + 0.5) * (vx - 1)), ii = Math.round((o.x / w + 0.5) * (nx - 1)), jj = Math.round((o.z / d + 0.5) * (nz - 1)), ok = h[jj * nx + ii] > o.r * 1.1; cM.compose(cP.set(o.x, P[v * 3 + 1] + o.r * 0.25, o.z), o.q, cS.setScalar(ok ? o.r : 1e-5)); this.cl.setMatrixAt(i, cM); } this.cl.instanceMatrix.needsUpdate = true;
   }
 }
+const cM = new THREE.Matrix4(), cP = new THREE.Vector3(), cS = new THREE.Vector3();
 const region = (cx, cz, r) => { let v = 0, ver = -1; return { cx, cz, r, volume() { if (ver !== land.ver) { ver = land.ver; v = land.volume(cx, cz, r); } return v; }, sample: (x, z) => Math.hypot(x - cx, z - cz) < r ? Math.max(0, land.height(x, z) - land.ground(x, z)) : 0, add: (x, z, v, rad) => land.add(x, z, v, rad, M_SAND), remove: (x, z, v, rad) => land.remove(x, z, v, rad), inside: (x, z) => Math.hypot(x - cx, z - cz) < r }; };
 export const quarryF = region(PILE.x, PILE.z, 17), depotF = region(DEPOT.x, DEPOT.z, 23);
 export const QUARRY_VOL0 = Math.max(1, quarryF.volume());
@@ -406,7 +416,7 @@ const windU = { value: 0 };
 G.windU = windU;
 export const uFoc = { value: 0 };
 const fade = (sh, near, n0 = 1.2, n1 = 3.2) => { sh.uniforms.uFoc = uFoc; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFoc;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-      { float vz = vViewPosition.z, r = length(vViewPosition.xy) / max(vz, .1), f = (1. - smoothstep(uFoc - 4., uFoc - 1.5, vz)) * (1. - smoothstep(.22, .42, r)); ${near ? `f = max(f, 1. - smoothstep(${n0.toFixed(1)}, ${n1.toFixed(1)}, vz));` : ''}
+      { float vz = vViewPosition.z, r = length(vViewPosition.xy) / max(vz, .1), f = (1. - smoothstep(uFoc - 4., uFoc - 1.5, vz)) * (1. - smoothstep(.22, .42, r)); ${near ? `f = max(f, 1. - smoothstep(max(${n0.toFixed(1)}, uFoc * .2), max(${n1.toFixed(1)}, uFoc * .46), vz));` : ''}
         vec2 q = mod(floor(gl_FragCoord.xy), 4.); float b = mod(q.x * 5. + q.y * 7. + q.x * q.y * 3., 16.) / 16. + .03; if (f * .93 > b) discard; }`); };
 /** Bino materiali: kamera va texnika orasida qolganda shaffoflashadi */
 export function seeThrough(m) { if (m.userData.st) return; m.userData.st = true; const own = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') ? m.onBeforeCompile : null, k = own ? m.customProgramCacheKey() : ''; m.onBeforeCompile = (sh, r) => { if (own) own.call(m, sh, r); fade(sh, false); }; m.customProgramCacheKey = () => 'seeThrough' + k; }

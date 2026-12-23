@@ -3,10 +3,10 @@ import { THREE, G, T, MAT, scene, clamp, lerp, box, rbox, cyl, mesh, sideProfile
 import { BucketSoil } from './soil.js';
 import { dressExc } from './detail.js';
 import { TrackChain, beltProxy, beltDist, sprocket, rollers, hose, pipe, guard, ladder, shellCab, heavyWheel, arch, hazard, curve, roundPlan } from './parts.js';
-import { terrainH, baseH, surface, land, SandField, STREAM, waterLevel } from './world.js';
+import { terrainH, baseH, surface, land, SandField, STREAM, waterLevel, moistAt } from './world.js';
 import { emit, puff, addMark, COL } from './fx.js';
 import { tread } from './fine.js';
-import { IM, wiper, freeze, FRZ } from './cockpit.js';
+import { IM, wiper, freeze, FRZ, cabHide } from './cockpit.js';
 import { opInterior, truckInterior } from './cabin.js';
 export { opInterior };
 
@@ -28,7 +28,7 @@ export const BedAPI = {
     const F = this.bedF, r = this.lastR, open = this.tailgate ? this.gateA > 0.05 : true; let lip = open && this.bedA > 0.2 ? 0 : this.tailgate ? 99 : F.lip;
     this.choked = false;
     if (lip === 0) { this.bed.localToWorld(tA.set(0, ...(this.tail || [0.12, -0.2]))); const e = tA.y, q = terrainH(tA.x - Math.sin(this.yaw) * 0.35, tA.z - Math.cos(this.yaw) * 0.35) - e; if (q > -0.05) { lip = q + 0.08; this.choked = true; } }   // uyum kuzov labigacha yetdi
-    let out = F.flow(dt, Math.tan(clamp(this.bedA + (this.tilt0 || 0) + this.pitch, -0.9, 1.2)) + clamp(this.accL || 0, -6, 6) / 9.8, Math.tan(this.roll) + r.vf * r.yawRate / 9.8, lip, this.mat === 3 ? 0.08 : 0);
+    let out = F.flow(dt, Math.tan(clamp(this.bedA + (this.tilt0 || 0) + this.pitch, -0.9, 1.2)) + clamp(this.accL || 0, -6, 6) / 9.8, Math.tan(this.roll) + r.vf * r.yawRate / 9.8, lip, [0.04, 0, 0, 0.16, 0.08, 0.1][this.mat ?? 1] + (this.mat === 0 || this.mat === 3 || this.mat === 4 ? 0.12 * moistAt(this.x, this.z) : 0));
     if (lip === 0 && this.bedA > 0.5 && this.sand / this.dens() - out < 0.05) { out = this.sand / this.dens(); F.out[1] += out; F.clear(); }
     this.gateQ = out / Math.max(dt, 1e-3); this.sand = Math.max(0, this.sand - out * this.dens()); return out;
   },
@@ -179,9 +179,16 @@ export class Vehicle {
       w.outer.position.y = lerp(w.outer.position.y, ty, k);
     }
   }
-  spinWheels(dist) {
-    for (const w of this.wheels) w.spin.rotation.x += dist / w.r;
+  /** dist — yurgan yo'l, slip — shu vaqtda yetakchi g'ildiraklar joyida qo'shimcha aylangan yo'l */
+  spinWheels(dist, slip = 0) {
+    for (const w of this.wheels) w.spin.rotation.x += (dist + (this.allDrive === false && this.steerWheels.includes(w) ? 0 : slip)) / w.r;
     for (const w of this.steerWheels) w.outer.rotation.y = this.steer;
+  }
+  /** Tashqi kuch (tros, itarish) bilan surilganda g'ildirak va zanjir ham shu yo'lga aylanadi */
+  shift(dx, dz, dt) {
+    this.x += dx; this.z += dz; const mv = Math.hypot(dx, dz), f = dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw);
+    if (this.drumR) this.drum.rotation.x += f / this.drumR; if (this.wheels.length) this.spinWheels(f); else if (this.beltMats) for (const m of this.beltMats) { const d = f / 0.22 / (this.S || 1); m.map.offset.x += d; m.normalMap.offset.x += d; }
+    this.towSpd = Math.max(this.towSpd || 0, mv / Math.max(dt, 1e-3)); if (this.sink > 0.5) this.wasStuck = true; this.sink = Math.max(0, this.sink - mv * 0.22);
   }
   trackMarks() {
     if (!this.markPts.length) return;
@@ -238,6 +245,12 @@ export function waterDrag(v, s, dt, towed) {
   }
   return towed ? 1 : 1 - 0.94 * deep;
 }
+/** Joyida aylanish 0…1: botqoq yoki suvga botgan, yoki to'siqqa tiralib turgan texnika gaz bersa — g'ildirak (zanjir) aylanaveradi */
+export function bogSlip(v, dt, thr, sp, s, wMul) {
+  const on = Math.abs(thr) > 0.15, av = Math.abs(sp); v.stall = on && av < 0.3 ? (v.stall || 0) + dt : 0;
+  const want = on ? Math.max(v.stall > 0.35 ? (s.hard || s.road ? 0.12 : 0.65) : 0, clamp((v.sink - 0.35) / 0.45, 0, 1) * (s.mud > 0.05 || wMul < 1 ? 1 : 0), 0.9 * (1 - wMul)) * clamp(1.15 - av / 3, 0, 1) * Math.abs(thr) : 0;
+  return v.bog = lerp(v.bog || 0, want, 1 - Math.exp(-(want > (v.bog || 0) ? 3.5 : 7) * dt));
+}
 export function driveWheeled(v, dt, inp, P) {
   const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), lx = fz, lz = -fx;
   let vf = v.vx * fx + v.vz * fz, vl = v.vx * lx + v.vz * lz;
@@ -272,7 +285,8 @@ export function driveWheeled(v, dt, inp, P) {
   const towed = (v.towSpd || 0) > 0.2; v.towSpd = 0;
   if (s.mud > 0.05) v.sink = clamp(v.sink + dt * ((towed ? 0 : 1) * s.mud * (0.05 + 0.16 * P.loadRatio) * (s.road ? 0.5 : 1.8) * (1 + v.wslip) * (1 - 0.4 * lock) - Math.abs(vf) * 0.05), 0, 1); // yo'ldan tashqari botqoq ikki baravar yopishqoq
   else v.sink = Math.max(0, v.sink - dt * 0.6);
-  v.spinWheels((vf + Math.sign(thr) * v.wslip * 4) * dt); if (v.wslip > 0.15 && !s.hard && Math.random() < 0.5) for (const sd of [-1, 1]) emit(v.x - fx * v.halfL * 0.7 + lx * sd * v.halfW, v.y + 0.1, v.z - fz * v.halfL * 0.7 + lz * sd * v.halfW, -fx * thr * 2.5 + Math.random() - 0.5, 1 + Math.random() * 2, -fz * thr * 2.5 + Math.random() - 0.5, s.mud > 0.3 ? COL.mud : COL.dust, 1, 1); v.splash(vf, s); v.trackMarks();
+  v.allDrive = (P.drive ?? 0.75) > 0.95 || !!lock; const bog = P.canDrive ? bogSlip(v, dt, thr, vf, s, wMul) : 0; v.wslip = Math.max(v.wslip, bog);
+  v.spinWheels(vf * dt, brake ? 0 : Math.sign(thr) * v.wslip * 5.5 * dt); if (v.wslip > 0.15 && !s.hard && Math.random() < 0.5) for (const sd of [-1, 1]) emit(v.x - fx * v.halfL * 0.7 + lx * sd * v.halfW, v.y + 0.1, v.z - fz * v.halfL * 0.7 + lz * sd * v.halfW, -fx * thr * 2.5 + Math.random() - 0.5, 1 + Math.random() * 2, -fz * thr * 2.5 + Math.random() - 0.5, s.mud > 0.3 ? COL.mud : COL.dust, 1, 1); v.splash(vf, s); v.trackMarks();
   return { vf, s, yawRate };
 }
 
@@ -432,7 +446,7 @@ export class Kamaz extends Vehicle {
     const ck = this.ck;
     runWipers(ck.wipers, ck.wst, dt);
   }
-  cabView() { return { frame: this.group, pos: [0.55, 2.82, 2.4], pitch: -0.2 }; }
+  cabView() { return { frame: this.group, pos: [0.55, 2.86, 2.74], pitch: -0.23 }; }
   cap() { return 12 + 4 * G.state.up.body; }
   stones() { return G.blocks.filter(b => b.state === 'truck'); }
   loadT() { return this.sand + this.stones().reduce((s, b) => s + (b.t ?? STONE_T), 0) + (this.rockT || 0); }
@@ -529,7 +543,7 @@ export class Excavator extends Vehicle {
     cyl(t, 0.07, 0.07, 0.08, [-0.9, 0.9, 0.2], MAT.steelDark, [0, 0, 0], 14, false); cyl(t, 0.08, 0.08, 0.07, [-0.35, 1.0, -0.62], MAT.black, [0, 0, 0], 14, false);
     // tutqichlar, ko'zgular
     guard(t, [[-1.28, 0.98, -0.5], [-1.28, 0.98, -1.6]], 0.34, MAT.black, 0.018);
-    pipe(t, [[-1.26, 0.3, 1.2], [-1.26, 1.6, 1.12], [-1.26, 1.66, 0.95], [-1.26, 0.86, 0.8]], 0.022, MAT.black, true);
+    cabHide(t, () => { pipe(t, [[-1.26, 0.3, 1.2], [-1.26, 1.6, 1.12], [-1.26, 1.66, 0.95], [-1.26, 0.86, 0.8]], 0.022, MAT.black, true); });
     rbox(t, [0.05, 0.3, 0.2], [-1.38, 1.42, 1.14], MAT.plastic, 0.02, false); box(t, [0.16, 0.26, 0.01], [-1.38, 1.42, 1.035], MAT.mirror, false);
     pipe(t, [[1.32, 1.86, 1.0], [1.46, 1.84, 1.1], [1.46, 1.62, 1.1]], 0.014); rbox(t, [0.18, 0.28, 0.05], [1.46, 1.6, 1.12], MAT.plastic, 0.02, false); box(t, [0.15, 0.24, 0.01], [1.46, 1.6, 1.09], MAT.mirror, false);
     // ---- kabina: old oynasi oldinga qiya
@@ -608,7 +622,7 @@ export class Excavator extends Vehicle {
     this.applyArm(); dressExc(this, o);
   }
   applyArm() { this.turret.rotation.y = this.swing; this.boom.rotation.x = -this.boomA; this.stick.rotation.x = this.stickA; this.bucket.rotation.x = this.bucketA; }
-  cabView() { return { frame: this.turret, pos: [0.81, 1.44, 0.08], pitch: -0.3 }; }
+  cabView() { return { frame: this.turret, pos: [0.81, 1.46, 0.36], pitch: -0.28 }; }
   updateCockpit(dt) {
     const ck = this.ck, i = this.inp || {}, k = 1 - Math.exp(-12 * dt), A = 0.38;
     ck.jl.rotation.z = lerp(ck.jl.rotation.z, -(i.swing || 0) * A, k); ck.jl.rotation.x = lerp(ck.jl.rotation.x, (i.stick || 0) * A, k);
@@ -629,7 +643,8 @@ export class Excavator extends Vehicle {
     const yr = -turn * 0.75 * this.kTrn;
     this.yaw += yr * dt;
     this.vx = fx * this.spd; this.vz = fz * this.spd; this.x += this.vx * dt; this.z += this.vz * dt;
-    for (let i = 0; i < 2; i++) { const sd = i ? 1 : -1; const m = this.beltMats[i]; const d = (this.spd + sd * -yr * 1.25 * this.S) * dt / 0.22 / this.S; m.map.offset.x += d; m.normalMap.offset.x += d; }
+    const bog = bogSlip(this, dt, thr, this.spd, s, wMul);
+    for (let i = 0; i < 2; i++) { const sd = i ? 1 : -1; const m = this.beltMats[i]; const d = (this.spd + sd * -yr * 1.25 * this.S + bog * Math.sign(thr) * 2.6) * dt / 0.22 / this.S; m.map.offset.x += d; m.normalMap.offset.x += d; }
     this.place(dt);
     this.trackMarks();
     this.thr = Math.min(1, Math.abs(thr) + Math.abs(turn) * 0.6);
@@ -841,7 +856,7 @@ export class Crane extends Vehicle {
     const dx = Math.sin(this.leanA), dz = Math.cos(this.leanA), k = 2.6, g = this.group; qT.setFromAxisAngle(tB.set(dz, 0, -dx), this.lean);
     tA.set(-dx * k, 0, -dz * k).applyQuaternion(qT); g.position.x += dx * k + tA.x; g.position.y += tA.y; g.position.z += dz * k + tA.z; g.quaternion.premultiply(qT);
   }
-  cabView() { return this.out > 0.5 ? { frame: this.turret, pos: [0.96, 1.93, 0.16], pitch: -0.05 } : { frame: this.group, pos: [0.55, 2.82, 2.42 + this.cabDz], pitch: -0.1 }; }
+  cabView() { return this.out > 0.5 ? { frame: this.turret, pos: [0.96, 1.95, 0.4], pitch: -0.05 } : { frame: this.group, pos: [0.55, 2.86, 2.74 + this.cabDz], pitch: -0.23 }; }
   updateCockpit(dt) {
     const ck = this.ck, i = this.inp || {}, k = 1 - Math.exp(-12 * dt), A = 0.38, vf = this.vf;
     ck.jl.rotation.z = lerp(ck.jl.rotation.z, -(i.swing || 0) * A, k); ck.jl.rotation.x = lerp(ck.jl.rotation.x, (i.cable || 0) * A, k);

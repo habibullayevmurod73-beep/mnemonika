@@ -6,7 +6,7 @@ import { terrainH, baseH, SandField } from './world.js';
 import { puff, COL } from './fx.js';
 import { Vehicle, driveWheeled, opCab, opInterior, planBody, BedAPI, densOf, anchor, lamp, fender, runWipers, SAND_DENS } from './vehicles.js';
 import { withClods, heavyWheel, shellCab, hose, pipe, arch, hazard, curve, roundPlan, guard, ladder } from './parts.js';
-import { wiper, freeze } from './cockpit.js';
+import { wiper, freeze, cabHide } from './cockpit.js';
 
 const tA = new THREE.Vector3();
 function smoke(v, k = 1) {
@@ -86,7 +86,7 @@ export class WheelLoader extends Vehicle {
     cyl(g, 0.06, 0.08, 0.14, [0.45, 4.1, -1.35], MAT.amber, [0, 0, 0], 12, false);
     this.ck = opInterior(g, 0, 1.95, -0.98, { hw: 0.68, zf: 0.9, h: 1.9, eye: 1.3, ozf: 0.6, wheel: { y: 0.8, z: 0.46, r: 0.2, knob: true, cz: 0.74, cy: 0.83, max: 40 }, mon: [-0.46, 0.92, 0.62], mw: 0.23, stem: 0.3 });
     this.ck.map = (i, k) => { const j = this.ck; j.jr.rotation.x = lerp(j.jr.rotation.x, -(i.boom || 0) * 0.36, k); j.jr.rotation.z = lerp(j.jr.rotation.z, (i.bucket || 0) * 0.36, k); j.jl.rotation.x = lerp(j.jl.rotation.x, (i.y || 0) * 0.3, k); };
-    this.wipers = [{ arm: wiper(g, [0.0, 2.5, 0.0], 0.8, 0), rest: 1.45, dir: -1, sweep: 2.4 }]; this.wst = { ph: 0 };
+    this.wipers = [{ arm: wiper(g, [0.0, 2.5, 0.0], 0.8, 0), rest: 1.6, dir: -1, sweep: 2.4 }]; this.wst = { ph: 0 };
     freeze(g);
     // ---- old rama (sharnir atrofida buriladi)
     const fr = this.fr = new THREE.Group(); fr.position.set(0, 0, 0.25); g.add(fr);
@@ -167,7 +167,7 @@ export class WheelLoader extends Vehicle {
     this.fr.rotation.y = this.art;
     for (const w of this.front) { const bx = w.base.x, bz = w.base.z - 0.25, c = Math.cos(this.art), s = Math.sin(this.art); w.outer.position.x = bx * c + bz * s; w.outer.position.z = -bx * s + bz * c + 0.25; w.outer.rotation.y = this.art; }
   }
-  cabView() { return { frame: this.group, pos: [0, 3.24, -1.04], pitch: -0.24 }; }
+  cabView() { return { frame: this.group, pos: [0, 3.36, -0.8], pitch: -0.26 }; }
   update(dt, inp) {
     this.inp = inp; this._dt = dt;
     const lr = this.load / this.cap;
@@ -224,7 +224,7 @@ export class Tractor extends Vehicle {
     box(g, [0.5, 0.36, 0.95], [0, 0.95, 0.62], SD); for (let i = 0; i < 4; i++) cyl(g, 0.045, 0.045, 0.1, [0.28, 1.05, 0.3 + i * 0.2], MAT.steel, [0, 0, PI2], 10, false);
     cyl(g, 0.07, 0.07, 1.3, [0, 0.5, 1.4], SD, [0, 0, PI2], 12); mesh(g, new THREE.SphereGeometry(0.16, 16, 12), SD, [0, 0.5, 1.4]);
     // mo'ri: glushitel va egri uchi
-    cyl(g, 0.05, 0.05, 0.5, [0.46, 1.7, 0.2], SD, [0, 0, 0], 12); cyl(g, 0.09, 0.09, 0.72, [0.46, 2.15, 0.2], MAT.chrome, [0, 0, 0], 18); hose(g, [[0.46, 2.5, 0.2], [0.46, 2.72, 0.2], [0.46, 2.86, 0.14]], 0.05, SD, true);
+    cabHide(g, () => { cyl(g, 0.05, 0.05, 0.5, [0.46, 1.7, 0.2], SD, [0, 0, 0], 12); cyl(g, 0.09, 0.09, 0.72, [0.46, 2.15, 0.2], MAT.chrome, [0, 0, 0], 18); hose(g, [[0.46, 2.5, 0.2], [0.46, 2.72, 0.2], [0.46, 2.86, 0.14]], 0.05, SD, true); });
     this.exhaust = anchor(g, [0.46, 2.92, 0.1]);
     // kabina: keng oynali
     shellCab(g, { x0: -0.66, x1: 0.66, side: [[-1.4, 1.02], [-1.46, 2.56], [-0.16, 2.56], [0.06, 1.75], [-0.02, 1.02]],
@@ -235,7 +235,7 @@ export class Tractor extends Vehicle {
       pipe(g, [[sd * 0.66, 2.4, -0.1], [sd * 0.92, 2.38, 0.0], [sd * 0.92, 2.1, 0.0]], 0.013); rbox(g, [0.17, 0.28, 0.05], [sd * 0.92, 2.12, 0.02], MAT.plastic, 0.02, false); box(g, [0.14, 0.24, 0.01], [sd * 0.92, 2.12, -0.01], MAT.mirror, false);
     }
     this.ck = opInterior(g, 0, 1.04, -0.82, { hw: 0.6, zf: 0.84, h: 1.48, eye: 1.2, ozf: 0.6, joy: 0, wheel: { y: 0.8, z: 0.44, r: 0.2, cz: 0.7, cy: 0.8, cw: 0.32, max: 50 }, mon: [-0.4, 0.74, 0.42], mw: 0.2, stem: 0.16 }); { const c = this.ck, p = c.cabs[0]; c.dumpK = 1; c.jr = stickLever(p, [-0.34, 0.5, 0.26], 0.13, CK.yel, 0.017); c.j2 = stickLever(p, [-0.3, 0.5, 0.3], 0.11, CK.org, 0.015); stickLever(p, [-0.38, 0.5, 0.31], 0.1, CK.grn, 0.015); c.map = (i, k) => { c.jr.rotation.x = lerp(c.jr.rotation.x, ((i.dumpDown ? 1 : 0) - (i.dumpUp ? 1 : 0)) * 0.4, k); c.j2.rotation.x = lerp(c.j2.rotation.x, (i.y || 0) * 0.35, k); }; }
-    this.wipers = [{ arm: wiper(g, [0, 1.62, 0.1], 0.6, 0), rest: 1.45, dir: -1, sweep: 2.4 }]; this.wst = { ph: 0 };
+    this.wipers = [{ arm: wiper(g, [0, 1.62, 0.1], 0.6, 0), rest: 1.6, dir: -1, sweep: 2.4 }]; this.wst = { ph: 0 };
     for (const sd of [-1, 1]) {
       arch(g, 0.98, 0.52, [sd * 0.92, 0.84, -0.9], B, 0.35, Math.PI - 0.2, 0.05); arch(g, 1.0, 0.05, [sd * 1.18, 0.84, -0.9], K, 0.35, Math.PI - 0.2, 0.09);
       arch(g, 0.6, 0.26, [sd * 0.78, 0.5, 1.4], B, 0.5, Math.PI - 0.15, 0.03);
@@ -256,7 +256,7 @@ export class Tractor extends Vehicle {
   }
   /** Osma: 0 — ish holatida, 1 — ko'tarilgan. pinY — ulash barmoqlari balandligi */
   setLift(k) { this.lift = k; const a = lerp(-0.1, 0.6, k); for (const l of this.links) l.rotation.x = a; for (const l of this.arms) l.rotation.x = lerp(-0.25, 0.75, k); this.pinY = 0.55 + Math.sin(a) * 0.72; this.pinZ = -1.25 - Math.cos(a) * 0.72; }
-  cabView() { return { frame: this.group, pos: [0, 2.24, -0.86], pitch: -0.24 }; }
+  cabView() { return { frame: this.group, pos: [0, 2.26, -0.66], pitch: -0.22 }; }
   update(dt, inp) {
     this.inp = inp; this._dt = dt;
     this.lastR = driveWheeled(this, dt, inp, { kw: 75, vmax: this.drag ? 2.6 : 9.5, drive: 1, mass: 4.5 + this.extraT, wb: 2.3, tire: 2.6, mudLoad: 0.35, loadRatio: 0.2, canDrive: true });
@@ -393,7 +393,7 @@ export class ArticulatedHauler extends Vehicle {
       rbox(fr, [0.42, 0.24, 0.08], [sd * 0.72, 2.14, 4.88], K, 0.04, false); for (const x of [0.62, 0.82]) cyl(fr, 0.075, 0.075, 0.03, [sd * x, 2.14, 4.93], MAT.lamp, [PI2, 0, 0], 18, false); lamp(fr, MAT.amber, [0.14, 0.08, 0.03], [sd * 1.1, 1.42, 5.1]);
       arch(fr, 1.18, 0.82, [sd * 1.3, 0.98, 3.05], Y, 0.45, Math.PI - 0.05, 0.06); arch(fr, 1.19, 0.06, [sd * 1.71, 0.98, 3.05], K, 0.45, Math.PI - 0.05, 0.1);
       mesh(fr, sideProfile([[2.5, 1.95], [2.5, 2.4], [4.0, 2.32], [4.3, 1.95]], 0.02, 0.004), K, [sd * 1.002, 0, 0]); for (let i = 0; i < 12; i++) box(fr, [0.016, 0.32, 0.03], [sd * 1.014, 2.14, 2.62 + i * 0.12], SD, false);
-      guard(fr, [[sd * 1.66, 2.2, 2.3], [sd * 1.66, 2.2, 3.1]], 0.62, K, 0.02);
+      cabHide(fr, () => { guard(fr, [[sd * 1.66, 2.2, 2.3], [sd * 1.66, 2.2, 3.1]], 0.62, K, 0.02); });
       hose(fr, [[sd * 0.3, 1.5, 0.3], [sd * 0.38, 1.75, -0.1], [sd * 0.34, 1.6, -0.55]], 0.03);
     }
     // kabina: qiya oynali, tomi sariq
@@ -406,12 +406,12 @@ export class ArticulatedHauler extends Vehicle {
       rbox(fr, [0.75, 0.06, 1.3], [sd * 1.3, 2.18, 1.5], SD, 0.015); rbox(fr, [0.6, 0.62, 1.1], [sd * 1.22, 1.72, 1.35], Y, 0.06);
     }
     cyl(fr, 0.07, 0.09, 0.16, [0.5, 4.1, 0.9], MAT.amber, [0, 0, 0], 14, false);
-    ladder(fr, [-1.72, 0.55, 1.75], [-1.66, 2.15, 1.75], 0.05, 5); for (let i = 0; i < 5; i++) box(fr, [0.14, 0.03, 0.46], [-1.66 + i * 0.012, 0.62 + i * 0.36, 1.5], SD, false); guard(fr, [[-1.66, 2.2, 1.2], [-1.66, 2.2, 0.85], [-0.9, 2.2, 0.82]], 0.85, K, 0.02);
+    ladder(fr, [-1.72, 0.55, 1.75], [-1.66, 2.15, 1.75], 0.05, 5); for (let i = 0; i < 5; i++) box(fr, [0.14, 0.03, 0.46], [-1.66 + i * 0.012, 0.62 + i * 0.36, 1.5], SD, false); cabHide(fr, () => { guard(fr, [[-1.66, 2.2, 1.2], [-1.66, 2.2, 0.85], [-0.9, 2.2, 0.82]], 0.85, K, 0.02); });
     this.ck = opInterior(fr, 0, 2.02, 1.12, { hw: 0.8, zf: 1.02, h: 1.78, eye: 1.27, ozf: 0.62, joy: 0, wheel: { y: 0.8, z: 0.5, r: 0.21, dash: true, cz: 0.8, cy: 0.88, cw: 0.38, max: 60 }, mon: [-0.42, 0.92, 0.72], mw: 0.25, stem: 0.06 }); { const c = this.ck, p = c.cabs[0]; c.gear = stickLever(p, [-0.32, 0.5, 0.28], 0.13, CK.rub, 0.02); c.dump = stickLever(p, [-0.38, 0.5, 0.24], 0.12, CK.yel, 0.017); }
-    cyl(fr, 0.13, 0.13, 0.9, [1.1, 2.75, 2.45], SD, [0, 0, 0], 20); hose(fr, [[1.1, 3.15, 2.45], [1.1, 3.55, 2.45], [1.1, 3.72, 2.32]], 0.085, MAT.chrome, true);
-    cyl(fr, 0.13, 0.13, 0.3, [-0.7, 2.8, 2.6], SD, [0, 0, 0], 18); cyl(fr, 0.18, 0.18, 0.14, [-0.7, 3.0, 2.6], K, [0, 0, 0], 22);
+    cabHide(fr, () => { cyl(fr, 0.13, 0.13, 0.9, [1.1, 2.75, 2.45], SD, [0, 0, 0], 20); hose(fr, [[1.1, 3.15, 2.45], [1.1, 3.55, 2.45], [1.1, 3.72, 2.32]], 0.085, MAT.chrome, true); });
+    cabHide(fr, () => { cyl(fr, 0.13, 0.13, 0.3, [-0.7, 2.8, 2.6], SD, [0, 0, 0], 18); cyl(fr, 0.18, 0.18, 0.14, [-0.7, 3.0, 2.6], K, [0, 0, 0], 22); });
     this.exhaust = anchor(fr, [1.1, 3.8, 2.2]);
-    this.wipers = [{ arm: wiper(fr, [0.0, 2.75, 2.25], 0.8, 0), rest: 1.45, dir: -1, sweep: 2.4 }]; this.wst = { ph: 0 };
+    this.wipers = [{ arm: wiper(fr, [0.0, 2.75, 2.25], 0.8, 0), rest: 1.6, dir: -1, sweep: 2.4 }]; this.wst = { ph: 0 };
     freeze(fr);
     // g'ildiraklar: old (sharnirda), orqa ikki ko'prik
     this.front = [];
@@ -428,7 +428,7 @@ export class ArticulatedHauler extends Vehicle {
     const c = Math.cos(this.art), s = Math.sin(this.art), pz = 0.55;
     for (const w of this.front) { const bx = w.base.x, bz = w.base.z - pz; w.outer.position.x = bx * c + bz * s; w.outer.position.z = -bx * s + bz * c + pz; w.outer.rotation.y = this.art; }
   }
-  cabView() { return { frame: this.fr, pos: [0, 3.29, 1.08], pitch: -0.2 }; }
+  cabView() { return { frame: this.fr, pos: [0, 3.36, 1.34], pitch: -0.2 }; }
   cap() { return 22; }
   stones() { return []; }
   loadT() { return this.sand + (this.rockT || 0); }

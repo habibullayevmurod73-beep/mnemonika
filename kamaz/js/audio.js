@@ -1,4 +1,4 @@
-/* Tovushlar — fayl yo'q, hammasi sintez: dizel dvigateli silindr zarblaridan yig'iladi, gusenitsa, shina, gidravlika, tuproq, yog'in, shamol, qushlar */
+/* Tovushlar — yozuvlar (snd/) va ular yuklanmasa ishlaydigan sintez: dizel dvigateli silindr zarblaridan yig'iladi, gusenitsa, shina, gidravlika, tuproq, yog'in, shamol, qushlar */
 import { clamp, lerp, mulberry, smooth } from './core.js';
 import { SET, onSet } from './settings.js';
 import { WX } from './weather.js';
@@ -29,7 +29,7 @@ const gain = (v, to) => { const g = cx.createGain(); g.gain.value = v; if (to) g
 /** Zanjir: manba → filtr → balandlik → shina */
 const chan = (b, type, f, q, to, rate = 1) => { const g = gain(0, to), fl = filt(type, f, q, g), s = loop(b, rate); s.connect(fl); return { s, f: fl, g }; };
 /* nomi: [silindr, tana rezonansi Gz, taqillash, salt ayl/min, maks ayl/min, turbo, balandlik] */
-const ENG = { Kamaz: [8, 74, .55, 620, 2300, 1, 1], Ekskavator: [6, 92, .7, 850, 1950, .7, .85], Kran: [8, 78, .55, 650, 2200, .9, .95], Buldozer: [6, 66, .75, 700, 2000, .8, 1.1], Lesovoz: [6, 62, .5, 560, 2000, 1.2, 1.05], "Yog'och krani": [6, 92, .7, 850, 1950, .7, .85], 'Frontal yuklagich': [6, 80, .65, 750, 2150, .9, 1], Traktor: [4, 104, .9, 750, 2250, .5, .9], Avtopogruzchik: [4, 128, .6, 800, 2400, .15, .6], Samosval: [6, 70, .6, 650, 2100, 1.1, 1.05], 'Karyer samosvali': [12, 50, .5, 620, 1900, 1.4, 1.2], 'Karyer ekskavatori': [12, 46, .55, 600, 1800, 1.3, 1.25], 'Mini ekskavator': [3, 132, .8, 950, 2300, .15, .55], Katok: [4, 96, .8, 850, 2150, .5, .85] };
+const ENG = { Kamaz: [8, 74, .55, 620, 2300, 1, 1], Ekskavator: [6, 92, .7, 850, 1950, .7, .85], Kran: [8, 78, .55, 650, 2200, .9, .95], Buldozer: [6, 66, .75, 700, 2000, .8, 0.88], Lesovoz: [6, 62, .5, 560, 2000, 1.2, 1.05], "Yog'och krani": [6, 92, .7, 850, 1950, .7, .85], 'Frontal yuklagich': [6, 80, .65, 750, 2150, .9, 1], Traktor: [4, 104, .9, 750, 2250, .5, .9], Avtopogruzchik: [4, 128, .6, 800, 2400, .15, .72], Samosval: [6, 70, .6, 650, 2100, 1.1, 1.05], 'Karyer samosvali': [12, 50, .5, 620, 1900, 1.4, 0.95], 'Karyer ekskavatori': [12, 46, .55, 600, 1800, 1.3, 1], 'Mini ekskavator': [3, 132, .8, 950, 2300, .15, .68], Katok: [4, 96, .8, 850, 2150, .5, .85] };
 /* Haqiqiy yozuvlar (tools/snd.py → snd/*.ogg; USC Cinema / Sunset Editorial to'plami, CC0). Yuklanmasa — sintez tovush qoladi */
 const SF = ['truck_idle', 'truck_work', 'truck_low', 'dozer', 'exc', 'crane', 'track', 'pump', 'gravel', 'dig', 'pour', 'creak0', 'creak1'], SB = {}; let real = false;
 /* nomi: [salt yozuvi, zo'riqish yozuvi, ohang] */
@@ -63,13 +63,14 @@ export function initAudio() {
   loadReal(); N.beep = gain(0, bus.fx); const bo = cx.createOscillator(); bo.type = 'square'; bo.frequency.value = 1180; const bf = filt('bandpass', 1200, 2, N.beep); bo.connect(gain(0.12, bf)); bo.start(); N.vib = chan(br, 'lowpass', 90, 2, N.cabF, 1.1);
 }
 onSet(k => { if (!cx) return; if (k === 'vol') master.gain.value = on ? SET.vol : 0; if (k === 'volEng') bus.eng.gain.value = SET.volEng; if (k === 'volFx') bus.fx.gain.value = SET.volFx; if (k === 'volAmb') bus.amb.gain.value = SET.volAmb; });
+export const sndReady = () => real;
 export function setSound(v) { on = v; if (cx) master.gain.value = v ? SET.vol : 0; }
 /** Bir martalik shovqin zarbi */
 export function burst(freq, type, dur, vol, delay = 0, to = null, q = 1) {
   if (!cx || !on || vol < 0.004) return; const s = cx.createBufferSource(); s.buffer = N.wh; const g = cx.createGain(), f = filt(type, freq, q, g), t = cx.currentTime + delay; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); s.connect(f); g.connect(to || bus.fx); s.start(t, R() * 3, dur + 0.05);
 }
 export function tone(f0, f1, dur, vol, type = 'sine', delay = 0, to = null) { if (!cx || !on) return; const o = cx.createOscillator(), g = cx.createGain(), t = cx.currentTime + delay; o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.02, dur * 0.2)); g.gain.exponentialRampToValueAtTime(0.0002, t + dur); o.connect(g); g.connect(to || bus.fx); o.start(t); o.stop(t + dur + 0.02); }
-export const metal = (v = 1, f = 520) => { for (const [k, d] of [[1, .5], [2.76, .3], [5.4, .16], [8.9, .08]]) tone(f * k, f * k * 0.995, d * (0.7 + 0.5 * v), 0.09 * v / Math.sqrt(k)); burst(2600, 'bandpass', 0.05, 0.4 * v); };
+export const metal = (v = 1, f = 520) => { for (const [k, d] of [[1, .5], [2.76, .3], [5.4, .16], [8.9, .08]]) tone(f * k, f * k * 0.995, d * (0.7 + 0.5 * v), 0.14 * v / Math.sqrt(k)); burst(2600, 'bandpass', 0.05, 0.4 * v); };
 export const thud = (v = 1) => { tone(92, 38, 0.28, 0.5 * v); burst(240, 'lowpass', 0.32, 0.7 * v); };
 export const thunder = () => { const d = 0.4 + R() * 1.6, near = d < 0.9; if (near) burst(2600, 'highpass', 0.18, 0.4, d, bus.amb); for (let i = 0; i < 9; i++) burst(70 + R() * 150, 'lowpass', 1 + R() * 2.4, (near ? 0.9 : 0.55) * (1 - i * 0.07), d + i * (0.1 + R() * 0.28), bus.amb); };
 export const airBrake = () => { burst(4200, 'highpass', 0.55, 0.2); burst(1500, 'bandpass', 0.18, 0.2); };

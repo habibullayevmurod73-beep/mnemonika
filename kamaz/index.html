@@ -195,7 +195,7 @@
   .jc{text-align:left;display:flex;flex-direction:column;gap:5px;background:rgba(14,18,21,.8);border-radius:6px;overflow:hidden;padding:0 0 12px;transition:background .15s,transform .18s cubic-bezier(.2,.8,.2,1)}
   .jc i{display:block;aspect-ratio:16/9;background:#26313a center/cover;margin-bottom:5px}.jc b{font-size:18px;padding:0 13px}.jc small{font-size:13px;line-height:1.35;opacity:.78;padding:0 13px}
   .jc:hover,.jc:focus-visible{background:rgba(34,42,48,.9);transform:translateY(-3px);outline:2px solid var(--am)}.jc.on{outline:2px solid var(--am)}
-  body.joy #jobBtn,body.joy #mapBtn,body.joy #mini,body.joy #money,body.joy [data-m=prog],body.joy [data-m=jobs]{display:none!important}
+  body.joy #mapBtn,body.joy #mini,body.joy #money,body.joy [data-m=prog],body.joy [data-m=jobs]{display:none!important}
   .mBody.gar{inset:0;display:block}
   .gTop{position:absolute;left:clamp(24px,6vw,110px);top:clamp(64px,11vh,110px);width:min(430px,80vw);text-shadow:0 1px 12px rgba(0,0,0,.6)}
   .gTop small{font-size:16px;color:var(--am)}.gTop h2{margin:.12em 0 .3em;font-size:clamp(36px,7vh,66px)}.gTop p{font-size:17px;line-height:1.5;color:#e6e3da}
@@ -219,43 +219,45 @@
 { "imports": {
   "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
   "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
-  "./js/core.js": "./js/core.js?v=49",
-  "./js/land.js": "./js/land.js?v=49",
-  "./js/town.js": "./js/town.js?v=49",
-  "./js/roads.js": "./js/roads.js?v=49",
-  "./js/world.js": "./js/world.js?v=49",
-  "./js/fx.js": "./js/fx.js?v=49",
-  "./js/cockpit.js": "./js/cockpit.js?v=49",
-  "./js/vehicles.js": "./js/vehicles.js?v=49",
-  "./js/vehicles2.js": "./js/vehicles2.js?v=49",
-  "./js/timber.js": "./js/timber.js?v=49",
-  "./js/site.js": "./js/site.js?v=49",
-  "./js/crusher.js": "./js/crusher.js?v=49",
-  "./js/vehicles3.js": "./js/vehicles3.js?v=49",
-  "./js/scenery.js": "./js/scenery.js?v=49",
-  "./js/water.js": "./js/water.js?v=49",
-  "./js/nature.js": "./js/nature.js?v=49",
-  "./js/parts.js": "./js/parts.js?v=49",
-  "./js/vehicles4.js": "./js/vehicles4.js?v=49",
-  "./js/vehicles5.js": "./js/vehicles5.js?v=49",
-  "./js/farm.js": "./js/farm.js?v=49",
-  "./js/detail.js": "./js/detail.js?v=49",
-  "./js/soil.js": "./js/soil.js?v=49",
-  "./js/excs.js": "./js/excs.js?v=49",
-  "./js/style.js": "./js/style.js?v=49",
-  "./js/placekit.js": "./js/placekit.js?v=49",
-  "./js/places.js": "./js/places.js?v=49",
-  "./js/rock.js": "./js/rock.js?v=49",
-  "./js/fine.js": "./js/fine.js?v=49",
-  "./js/kit.js": "./js/kit.js?v=49",
-  "./js/tex.js": "./js/tex.js?v=49",
-  "./js/pipes.js": "./js/pipes.js?v=49",
-  "./js/audio.js": "./js/audio.js?v=49",
-  "./js/menu.js": "./js/menu.js?v=49",
-  "./js/post.js": "./js/post.js?v=49",
-  "./js/weather.js": "./js/weather.js?v=49",
-  "./js/settings.js": "./js/settings.js?v=49",
-  "./js/cabin.js": "./js/cabin.js?v=49"
+  "./js/core.js": "./js/core.js?v=50",
+  "./js/land.js": "./js/land.js?v=50",
+  "./js/town.js": "./js/town.js?v=50",
+  "./js/roads.js": "./js/roads.js?v=50",
+  "./js/world.js": "./js/world.js?v=50",
+  "./js/fx.js": "./js/fx.js?v=50",
+  "./js/cockpit.js": "./js/cockpit.js?v=50",
+  "./js/vehicles.js": "./js/vehicles.js?v=50",
+  "./js/vehicles2.js": "./js/vehicles2.js?v=50",
+  "./js/timber.js": "./js/timber.js?v=50",
+  "./js/site.js": "./js/site.js?v=50",
+  "./js/crusher.js": "./js/crusher.js?v=50",
+  "./js/vehicles3.js": "./js/vehicles3.js?v=50",
+  "./js/scenery.js": "./js/scenery.js?v=50",
+  "./js/water.js": "./js/water.js?v=50",
+  "./js/nature.js": "./js/nature.js?v=50",
+  "./js/parts.js": "./js/parts.js?v=50",
+  "./js/vehicles4.js": "./js/vehicles4.js?v=50",
+  "./js/vehicles5.js": "./js/vehicles5.js?v=50",
+  "./js/farm.js": "./js/farm.js?v=50",
+  "./js/goals.js": "./js/goals.js?v=50",
+  "./js/cull.js": "./js/cull.js?v=50",
+  "./js/detail.js": "./js/detail.js?v=50",
+  "./js/soil.js": "./js/soil.js?v=50",
+  "./js/excs.js": "./js/excs.js?v=50",
+  "./js/style.js": "./js/style.js?v=50",
+  "./js/placekit.js": "./js/placekit.js?v=50",
+  "./js/places.js": "./js/places.js?v=50",
+  "./js/rock.js": "./js/rock.js?v=50",
+  "./js/fine.js": "./js/fine.js?v=50",
+  "./js/kit.js": "./js/kit.js?v=50",
+  "./js/tex.js": "./js/tex.js?v=50",
+  "./js/pipes.js": "./js/pipes.js?v=50",
+  "./js/audio.js": "./js/audio.js?v=50",
+  "./js/menu.js": "./js/menu.js?v=50",
+  "./js/post.js": "./js/post.js?v=50",
+  "./js/weather.js": "./js/weather.js?v=50",
+  "./js/settings.js": "./js/settings.js?v=50",
+  "./js/cabin.js": "./js/cabin.js?v=50"
 } }
 </script>
 </head>
@@ -370,6 +372,6 @@ window.__prog = function (p) { window.__pT = Date.now(); p = Math.max(window.__p
   document.addEventListener('click', function (e) { if (e.target && e.target.id === 'startBtn') chk(6000); });
 })();
 </script>
-<script type="module" src="js/main.js?v=49"></script>
+<script type="module" src="js/main.js?v=50"></script>
 </body>
 </html>

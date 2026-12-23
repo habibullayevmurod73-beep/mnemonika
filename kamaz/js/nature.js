@@ -59,7 +59,9 @@ class Bits {
         y[i] = h; vy[i] = vy[i] < -1.6 ? -vy[i] * 0.16 : 0;
         const k = this.long ? 0.35 : 0.7; vx[i] -= gx * G0 * k * dt; vz[i] -= gz * G0 * k * dt;
         const dr = Math.max(0, 1 - (this.long ? 5 : 2.1 + 9 * moistAt(x[i], z[i]) * (rr > 0.08 ? 0.4 : 0.7)) * dt); vx[i] *= dr; vz[i] *= dr; sp = Math.hypot(vx[i], vz[i]);
-        if (sp < 0.16 && g < 0.75) { if ((t[i] += dt) > 0.15) { on[i] = 2; if (this.long) { qB.setFromAxisAngle(tU.set(R(), 0, R()).normalize(), Math.PI / 2); qA.setFromAxisAngle(Y1, R() * 6.28).multiply(qB).toArray(q, i * 4); } } } else t[i] = 0;
+        // qirrali kesaklarning bir qismi bo'sh tuproqqa botib, yonbag'irda ilinib qoladi — hammasi etakka terilmaydi
+        const gr = this.long ? 1 : (i * 0.618) % 1, lod = gr < 0.62; if (lod && sp > 0) { const f = Math.max(0, 1 - (0.6 + 0.7 * (0.62 - gr)) * G0 * k * dt / sp); vx[i] *= f; vz[i] *= f; sp *= f; }
+        if (sp < 0.16 && g < (lod ? 0.95 : 0.75)) { if ((t[i] += dt) > 0.15) { on[i] = 2; if (this.long) { qB.setFromAxisAngle(tU.set(R(), 0, R()).normalize(), Math.PI / 2); qA.setFromAxisAngle(Y1, R() * 6.28).multiply(qB).toArray(q, i * 4); } } } else t[i] = 0;
       }
       if (sp > 0.05) { qB.setFromAxisAngle(tU.set(vz[i] / sp, 0, -vx[i] / sp), sp * dt / Math.max(0.05, rr) * (this.long ? 0.15 : 0.9)); qA.fromArray(q, i * 4).premultiply(qB).normalize().toArray(q, i * 4); }
       this.draw(i);

@@ -35,7 +35,7 @@ export class Roller extends Vehicle {
       windows: [[[-1.0, 1.86], [-1.02, 2.76], [-0.74, 2.76], [-0.74, 1.86]], [[-0.66, 1.36], [-0.66, 2.76], [-0.04, 2.76], [0.1, 1.94], [0.04, 1.36]]],
       front: [[0.05, 2.84], [0.21, 1.96], [0.14, 1.42]], rear: [-1.05, 1.2, 2.82, 1.8], roof: [-1.2, 0.2, 2.93, 0.13, 0.14], body: Y });
     this.ck = opInterior(g, 0, 1.22, -0.58, { hw: 0.66, zf: 0.72, h: 1.6, eye: 1.25, ozf: 0.52, wheel: { y: 0.78, z: 0.4, r: 0.19, knob: true, cz: 0.58, cy: 0.8, cw: 0.3, max: 20 }, mon: [-0.42, 0.82, 0.46], mw: 0.2, stem: 0.2 }); { const c = this.ck; c.map = (i, k) => { c.jr.rotation.x = lerp(c.jr.rotation.x, (i.y || 0) * 0.35, k); }; }
-    this.wipers = [{ arm: wiper(g, [0, 1.98, 0.24], 0.58, 0), rest: 1.45, dir: -1, sweep: 2.4 }]; this.wst = { ph: 0 };
+    this.wipers = [{ arm: wiper(g, [0, 1.98, 0.24], 0.58, 0), rest: 1.6, dir: -1, sweep: 2.4 }]; this.wst = { ph: 0 };
     for (const sd of [-1, 1]) { rbox(g, [0.17, 0.1, 0.07], [sd * 0.52, 2.93, 0.24], B, 0.02, false); lamp(g, MAT.lamp, [0.13, 0.07, 0.02], [sd * 0.52, 2.93, 0.28]); lamp(g, MAT.lamp, [0.13, 0.07, 0.02], [sd * 0.52, 2.93, -1.23]);
       pipe(g, [[sd * 0.72, 2.7, 0.04], [sd * 0.98, 2.68, 0.12], [sd * 0.98, 2.45, 0.12]], 0.013); rbox(g, [0.16, 0.26, 0.05], [sd * 0.98, 2.42, 0.13], MAT.plastic, 0.02, false); box(g, [0.13, 0.22, 0.01], [sd * 0.98, 2.42, 0.1], MAT.mirror, false); }
     this.beacon = cyl(g, 0.06, 0.08, 0.13, [-0.45, 3.06, -0.8], MAT.amber, [0, 0, 0], 12, false);
@@ -59,12 +59,12 @@ export class Roller extends Vehicle {
     for (const sd of [-1, 1]) { cyl(d, DR - 0.05, DR - 0.05, 0.02, [sd * (DW / 2 + 0.005), 0, 0], SD, [0, 0, H], 40, false); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; cyl(d, 0.05, 0.05, 0.03, [sd * (DW / 2 + 0.02), Math.cos(a) * 0.5, Math.sin(a) * 0.5], B, [0, 0, H], 10, false); } }
     freeze(d);
   }
-  cabView() { return { frame: this.group, pos: [0, 2.47, -0.62], pitch: -0.28 }; }
+  cabView() { return { frame: this.group, pos: [0, 2.5, -0.44], pitch: -0.28 }; }
   update(dt, inp) {
     this.inp = inp; this._dt = dt; if (!inp) this.vib = false;
     this.lastR = driveWheeled(this, dt, inp, { kw: 97, mass: 12, vmax: this.vib ? 1.9 : 3.3, drive: 1, wb: 2.95, tire: 1.6, mudLoad: 0.5, loadRatio: 0.3, canDrive: true });
     this.art = lerp(this.art, this.steer * 1.05, 1 - Math.exp(-7 * dt)); this.fr.rotation.y = this.art;
-    this.place(dt); const vf = this.lastR.vf; this.drum.rotation.x += vf * dt / DR;
+    this.place(dt); const vf = this.lastR.vf; this.drum.rotation.x += (vf + Math.sign(this.inp ? this.inp.y : 0) * (this.bog || 0) * 3) * dt / DR; this.drumR = DR;
     this.vk = lerp(this.vk, this.vib ? 1 : 0, 1 - Math.exp(-3 * dt)); this.lug = this.vk * 0.35; this.arm = this.vib ? 1 : 0;
     const a = this.yaw + this.art, fx = Math.sin(a), fz = Math.cos(a), px = this.x + Math.sin(this.yaw) * PIV + fx * DZ, pz = this.z + Math.cos(this.yaw) * PIV + fz * DZ; this.passT += Math.abs(vf) * dt;
     if (this.passT > 0.25) {

@@ -3,6 +3,7 @@ import { THREE, $, camera, QUALITY, setQuality, clamp, lerp, isTouch } from './c
 import { SET, setOpt } from './settings.js';
 import { KINDS } from './weather.js';
 import { PLACE, PLACES } from './places.js';
+import { starsOf, starsAll } from './goals.js';
 import { terrainH, sky, clouds, treeCols, buildingCols } from './world.js';
 /** Kamera bilan mo'ljal orasida daraxt yoki bino bo'lmagan burchak */
 function clearA(cx, cz, R, a0, h) { let best = a0, bs = 1e9; for (let i = 0; i < 24; i++) { const a = a0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.26; let s = Math.abs(a - a0) * 0.5; const sx = Math.sin(a), sz = Math.cos(a), chk = (o, r, w) => { const dx = o.x - cx, dz = o.z - cz, f = dx * sx + dz * sz; if (f > 2.5 && f < R + 3 && Math.abs(dx * sz - dz * sx) < r + 1.6 + (1 - f / R) * R * 0.22) s += w; }; for (const o of treeCols) chk(o, 1.4, 3); if (h < 9) for (const o of buildingCols) chk(o, o.r || 1, 4); if (s < bs) { bs = s; best = a; } } return best; }
@@ -31,7 +32,7 @@ export const Menu = {
     O = o; root = $('intro'); body = $('mBody'); root.querySelectorAll('[data-m]').forEach(b => { b.onclick = () => this.act(b.dataset.m); b.onmouseenter = () => O.tick(); });
     if (!O.fresh()) $('startBtn').dataset.t = 'Davom etish'; this.stat();
   },
-  stat() { if (PLACE) { $('mStat').innerHTML = `<span>📍 <b>${PLACE.n}</b></span><i></i><span>erkin ish</span>`; return; } const s = O.state; $('mStat').innerHTML = `<b>${O.fmt(s.money)}</b> so'm`.replace(/^(.*)$/, '<span>$1</span>') + `<i></i><span><b>${s.lvl}</b>-daraja</span><i></i><span><b>${Object.keys(s.ach).length}</b> yutuq</span>`; },
+  stat() { if (PLACE) { $('mStat').innerHTML = `<span>📍 <b>${PLACE.n}</b></span><i></i><span>⭐ <b>${starsOf(PLACE.id)}</b>/9</span>`; return; } const s = O.state; $('mStat').innerHTML = `<b>${O.fmt(s.money)}</b> so'm`.replace(/^(.*)$/, '<span>$1</span>') + `<i></i><span><b>${s.lvl}</b>-daraja</span><i></i><span><b>${Object.keys(s.ach).length}</b> yutuq</span>`; },
   act(a) {
     if (a === 'pause') return this.close(); if (a === 'gar') return this.garage(); if (a === 'joy') return this.places(); if (a === 'set') return this.settings(); if (a === 'help') return this.help(); if (a === 'prog') return O.openGarage(); if (a === 'jobs') return O.openJobs(); if (a === 'home') { this.panel(null); this.toMain(); return; } if (a === 'back') return this.panel(null);
   },
@@ -50,8 +51,8 @@ export const Menu = {
   },
   /** Joy tanlash: har kartochka — alohida xarita, o'z saqlanishi bilan */
   places() {
-    const card = (id, n, d, on) => `<button class="jc${on ? ' on' : ''}" data-joy="${id}"><i style="background-image:url(./img/joy/${id || 'asosiy'}.webp)"></i><b>${n}</b><small>${d}</small></button>`;
-    this.panel('joy', `<h2>Joylar</h2><div class="jg">${card('', 'Asosiy dunyo', "Shahar, karyer, ferma, buyurtmalar va daraja — pul shu yerda ishlanadi.", !PLACE)}${PLACES.map(p => card(p.id, p.n, p.d, PLACE === p)).join('')}</div>`);
+    const card = (id, n, d, on) => `<button class="jc${on ? ' on' : ''}" data-joy="${id}"><i style="background-image:url(./img/joy/${id || 'asosiy'}.webp)"></i><b>${n}${id ? ` <span style="float:right;font-size:14px">⭐ ${starsOf(id)}/9</span>` : ''}</b><small>${d}</small></button>`;
+    this.panel('joy', `<h2>Joylar <small style="font-size:16px;font-weight:400">⭐ ${starsAll()} / 90</small></h2><div class="jg">${card('', 'Asosiy dunyo', "Shahar, karyer, ferma, buyurtmalar va daraja. Joylardagi mukofot ham shu yerga tushadi.", !PLACE)}${PLACES.map(p => card(p.id, p.n, p.d, PLACE === p)).join('')}</div>`);
     body.querySelectorAll('[data-joy]').forEach(b => b.onclick = async () => { if (b.classList.contains('on')) return this.panel(null); try { await O.setStarted(false); } catch (e) { } root.classList.add('cut'); location.href = location.pathname + (b.dataset.joy ? '?joy=' + b.dataset.joy : ''); });
   },
   settings(tab = this.tab || 'gr') {

@@ -5,7 +5,7 @@ import { SandField } from './world.js';
 import { puff, COL } from './fx.js';
 import { Vehicle, driveWheeled, BedAPI, densOf, anchor, lamp, runWipers, opInterior, SAND_DENS } from './vehicles.js';
 import { heavyWheel, shellCab, pipe, guard, ladder, hose } from './parts.js';
-import { wiper, freeze } from './cockpit.js';
+import { wiper, freeze, cabHide } from './cockpit.js';
 
 const tA = new THREE.Vector3();
 export class MiningTruck extends Vehicle {
@@ -54,12 +54,12 @@ export class MiningTruck extends Vehicle {
       for (let i = 0; i < 9; i++) box(g, [0.84, 0.012, 0.025], [sd * 1.42, 2.44, 1.5 + i * 0.28], YD, false);
       // qiya narvonlar panjara ikki yonida, yo'l tutqichlari
       ladder(g, [sd * 0.98, 0.55, 4.52], [sd * 0.98, 2.42, 4.06], 0.36, 8);
-      pipe(g, [[sd * 1.2, 1.1, 4.5], [sd * 1.2, 2.5, 4.16], [sd * 1.2, 3.25, 4.08], [sd * 1.2, 3.25, 3.9]], 0.02, MAT.black, true);
+      cabHide(g, () => { pipe(g, [[sd * 1.2, 1.1, 4.5], [sd * 1.2, 2.5, 4.16], [sd * 1.2, 3.25, 4.08], [sd * 1.2, 3.25, 3.9]], 0.02, MAT.black, true); });
       // ko'zgular
       pipe(g, [[sd * 1.9, 2.5, 3.95], [sd * 2.12, 2.85, 4.05], [sd * 2.12, 3.25, 4.05]], 0.022); rbox(g, [0.26, 0.42, 0.07], [sd * 2.12, 3.05, 4.09], MAT.plastic, 0.03); box(g, [0.22, 0.37, 0.01], [sd * 2.12, 3.05, 4.05], MAT.mirror, false);
-      guard(g, [[sd * 1.24, 2.44, 4.02], [sd * 1.9, 2.44, 4.02], [sd * 1.9, 2.44, 3.3]], 0.75);
+      cabHide(g, () => { guard(g, [[sd * 1.24, 2.44, 4.02], [sd * 1.9, 2.44, 4.02], [sd * 1.9, 2.44, 3.3]], 0.75); });
     }
-    guard(g, [[-0.72, 2.62, 3.9], [0, 2.62, 3.95], [0.72, 2.62, 3.9]], 0.62); guard(g, [[-1.9, 2.44, 3.3], [-1.9, 2.44, 2.2], [-1.9, 2.44, 1.3]], 0.75); guard(g, [[1.9, 2.44, 1.55], [1.9, 2.44, 1.2], [1.3, 2.44, 1.2]], 0.75);
+    cabHide(g, () => { guard(g, [[-0.72, 2.62, 3.9], [0, 2.62, 3.95], [0.72, 2.62, 3.9]], 0.62); guard(g, [[-1.9, 2.44, 3.3], [-1.9, 2.44, 2.2], [-1.9, 2.44, 1.3]], 0.75); guard(g, [[1.9, 2.44, 1.55], [1.9, 2.44, 1.2], [1.3, 2.44, 1.2]], 0.75); });
     rbox(g, [2.0, 0.07, 2.5], [-0.75, 2.62, 2.5], K, 0.02); for (let i = 0; i < 8; i++) box(g, [0.7, 0.02, 0.04], [0, 2.67, 2.2 + i * 0.16], MAT.black, false);
     // havo filtrlari (yotiq barabanlar), chiqarish quvuri
     for (const z of [2.75, 3.25]) { cyl(g, 0.23, 0.23, 0.82, [-1.1, 2.92, z], MAT.steelDark, [0, 0, Math.PI / 2], 24); for (const x of [-1.38, -1.1, -0.82]) cyl(g, 0.24, 0.24, 0.04, [x, 2.92, z], MAT.black, [0, 0, Math.PI / 2], 24, false); }
@@ -107,7 +107,7 @@ export class MiningTruck extends Vehicle {
     }
     this.head = new THREE.SpotLight(0xfff0d0, 0, 80, 0.6, 0.6, 1.2); this.head.position.set(0, 2.1, 4.4); this.head.target.position.set(0, 0.2, 24); g.add(this.head, this.head.target);
   }
-  cabView() { return { frame: this.group, pos: [1.01, 3.64, 2.08], pitch: -0.22 }; }
+  cabView() { return { frame: this.group, pos: [1.01, 3.62, 2.3], pitch: -0.2 }; }
   cap() { return 36; }
   stones() { return []; }
   loadT() { return this.sand + (this.rockT || 0); }

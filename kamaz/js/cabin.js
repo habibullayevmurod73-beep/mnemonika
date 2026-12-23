@@ -2,7 +2,7 @@
    orqa kamera, haqiqiy yon ko'zgular, tugmalar, pedallar, soyabon, magnitola va mayda buyumlar.
    Hamma o'lcham o'rindiq ostidagi pol nuqtasiga nisbatan (x — chapga, y — tepaga, z — oldinga). */
 import { THREE, G, Q, T, MAT, scene, renderer, clamp, lerp, box, rbox, cyl, mesh, mulberry, sideProfile, TX, surf } from './core.js';
-import { IM, freeze } from './cockpit.js';
+import { IM, freeze, cutParts } from './cockpit.js';
 
 const PI = Math.PI, PI2 = PI / 2;
 /* ---------------- Materiallar ---------------- */
@@ -196,8 +196,8 @@ export function opInterior(t, cx, fy, sz, o = {}) {
     const X = -(hw - 0.05); mesh(g, sideProfile([[-0.3, 0.03], [-0.3, 0.6], [0.05, 0.62], [0.3, 0.66], [zf - 0.22, 0.6], [zf - 0.1, 0.03]], 0.09, 0.02), CM.grey, [X, 0, 0], [0, 0, 0], false); const zz = o.sidez || 0.42;
     rockers(g, 4, 2, 0.038, 0.046, [X + 0.055, 0.56, zz], [0, PI2, 0], 1); for (let i = 0; i < 3; i++) { cyl(g, 0.017, 0.019, 0.02, [X + 0.058, 0.46, zz - 0.07 + i * 0.07], CM.gloss, [0, 0, PI2], 18, false); box(g, [0.004, 0.014, 0.003], [X + 0.069, 0.464, zz - 0.07 + i * 0.07], MAT.white, false); } vent(g, [X + 0.05, 0.36, zz], [0, PI2, 0]);
   }
-  const mp = o.mon || [-(hw - 0.14), 0.79, zf - 0.3]; ck.mon = monitor(g, o.mw || 0.24, mp, E, { stem: o.stem ?? 0.12 });
-  if (o.over !== 0) overhead(g, h, o.ozf || zf - 0.32, hw, o);
+  const mp = o.mon || [-(hw - 0.14), 0.79, zf - 0.3]; ck.mon = monitor(g, o.mw || 0.24, o.pods === 0 ? mp : [mp[0] - 0.02, mp[1] + 0.07, Math.min(mp[2] + 0.17, zf - 0.13)], E, { stem: o.stem ?? 0.12 }); if (o.pods !== 0) ck.mon.g.scale.setScalar(0.86);
+  if (o.over !== 0) cutParts(g, () => overhead(g, h, o.ozf || zf - 0.32, hw, o));                       // tepadagi pult va soyabon olib tashlandi: oldi ochiq
   extinguisher(g, [hw - 0.08, 0.04, -0.28]); cupHolder(g, [hw - 0.07, 0.5, o.cupz ?? 0.08]);
   if (o.pend !== 0) ck.pend = pendant(g, [hw * 0.72, h - 0.07, o.ozf ? o.ozf - 0.06 : zf - 0.4]);
   if (o.tracks) { [ck.tl, ck.tr] = travelPedals(g, 0, zf - 0.34); for (const s of [-1, 1]) rbox(g, [0.1, 0.02, 0.2], [s * 0.3, 0.06, zf - 0.32], CM.rub, 0.006, false).rotation.x = -0.35; }
@@ -215,7 +215,7 @@ function wheelStation(g, ck, o, E, zf, hw) {
 /* ---------------- Yuk mashinasi saloni (Kamaz, lesovoz, avtokran haydovchi kabinasi) ---------------- */
 export function truckInterior(g, wiper) {
   const ck = { wst: { ph: 0 }, wipers: [] }, c = new THREE.Group(); g.add(c); ck.cabs = [c]; const X = 0.55, E = [X, 2.82, 2.42];
-  box(c, [2.2, 0.04, 2.2], [0, 1.5, 2.85], IM.floor, false); box(c, [2.2, 0.03, 1.92], [0, 3.18, 2.72], IM.liner, false); box(c, [2.2, 1.65, 0.03], [0, 2.33, 1.82], CM.grey, false); rbox(c, [0.62, 0.3, 1.0], [0, 1.64, 2.95], CM.soft, 0.06, false); for (const s of [-1, 1]) box(c, [0.5, 0.012, 0.9], [s * 0.58, 1.527, 3.05], CM.mat, false);
+  box(c, [2.2, 0.04, 2.2], [0, 1.5, 2.85], IM.floor, false); box(c, [2.2, 0.03, 1.92], [0, 3.105, 2.86], IM.liner, false); box(c, [2.2, 1.65, 0.03], [0, 2.33, 1.82], CM.grey, false); rbox(c, [0.62, 0.3, 1.0], [0, 1.64, 2.95], CM.soft, 0.06, false); for (const s of [-1, 1]) box(c, [0.5, 0.012, 0.9], [s * 0.58, 1.527, 3.05], CM.mat, false);
   for (const sd of [-1, 1]) {
     const W = sd * 1.1; box(c, [0.04, 0.9, 1.92], [W, 1.97, 2.76], CM.grey, false); mesh(c, sideProfile([[2.45, 1.7], [2.5, 2.2], [2.7, 2.3], [3.45, 2.3], [3.55, 2.15], [3.45, 1.7]], 0.05, 0.02), CM.soft, [sd * 1.065, 0, 0], [0, 0, 0], false); rbox(c, [0.09, 0.06, 0.5], [sd * 1.04, 2.2, 2.95], CM.fab, 0.025, false);
     rbox(c, [0.02, 0.035, 0.13], [sd * 1.035, 2.25, 3.35], MAT.chrome, 0.008, false); rockers(c, 3, 1, 0.034, 0.04, [sd * 1.02, 2.245, 3.12], [-PI2, 0, -sd * PI2], 5); mesh(c, new THREE.TorusGeometry(0.075, 0.006, 6, 26), CM.grey, [sd * 1.038, 1.9, 3.25], [0, PI2, 0], false); cyl(c, 0.07, 0.07, 0.006, [sd * 1.04, 1.9, 3.25], CM.rub, [0, 0, PI2], 24, false); rbox(c, [0.05, 0.1, 0.55], [sd * 1.05, 1.68, 2.95], CM.soft, 0.02, false);
@@ -227,7 +227,7 @@ export function truckInterior(g, wiper) {
       rbox(c, [0.085, 0.05, 1.86], [sd * 1.09, 2.425, 2.78], CM.soft, 0.022, false); rbox(c, [0.03, 0.02, 1.0], [sd * 1.1, 2.455, 3.3], CM.rub, 0.006, false); rbox(c, [0.03, 0.024, 1.0], [sd * 1.09, 3.03, 3.3], CM.rub, 0.008, false);
       for (const [y, z] of [[2.52, 2.55], [2.98, 2.55], [2.52, 2.78], [2.98, 2.78], [1.62, 2.0], [1.62, 3.5]]) cyl(c, 0.009, 0.009, 0.006, [sd * (y < 2 ? 1.077 : 1.066), y, z], CM.gloss, [0, 0, PI2], 10, false); }
     { const L = Math.hypot(0.2, 0.74), m = rbox(c, [0.08, L, 0.1], [sd * 1.04, 2.73, 3.9], CM.grey, 0.03, false); m.rotation.x = Math.atan2(-0.2, 0.74); mesh(c, new THREE.CapsuleGeometry(0.014, 0.26, 4, 10), CM.rub, [sd * 0.985, 2.74, 3.83], [-0.26, 0, 0], false); }
-    const vz = rbox(c, [0.56, 0.022, 0.17], [sd * 0.55, 3.12, 3.5], CM.grey, 0.008, false); vz.rotation.x = 0.2; seat(c, sd * X, 2.36, 1.5);
+    const vz = rbox(c, [0.56, 0.022, 0.17], [sd * 0.55, 3.12, 3.5], CM.grey, 0.008, false); vz.userData.cut = true; seat(c, sd * X, 2.36, 1.5);
   }
   // panel: to'lqinsimon profil, haydovchi tomonga burilgan markaziy qism
   mesh(c, sideProfile([[4.02, 1.7], [3.72, 1.72], [3.62, 1.95], [3.56, 2.16], [3.58, 2.26], [3.68, 2.33], [3.9, 2.37], [4.06, 2.36]], 2.16, 0.04), CM.soft, [0, 0, 0], [0, 0, 0], false); mesh(c, sideProfile([[3.6, 2.04], [3.548, 2.14], [3.548, 2.17], [3.62, 2.08]], 2.17, 0.004), CM.grey, [0, 0, 0], [0, 0, 0], false);
@@ -239,7 +239,7 @@ export function truckInterior(g, wiper) {
   ck.wheel = wheel(c, [X, 2.27, 3.2], [X, 2.82, 2.66], 0.225, { lean: 0.25 }); const P = pedals(c, X, 3.42, 1.53); ck.gas = P[0]; ck.brake = P[1]; ck.clutch = P[2];
   ck.gear = stickLever(c, [0.2, 1.8, 3.05], 0.34, CM.rub, 0.026); ck.gear.rotation.z = -0.12; ck.dump = stickLever(c, [0.28, 1.8, 2.75], 0.17, CM.yel, 0.018); { const pb = stickLever(c, [0.12, 1.8, 2.72], 0.1, IM.red, 0.017); pb.rotation.x = -0.4; } ck.dumpK = 1;
   cupHolder(c, [0.02, 1.83, 3.3]); rbox(c, [0.2, 0.012, 0.28], [-0.1, 1.8, 2.75], CM.paper, 0.003, false); rbox(c, [0.21, 0.02, 0.05], [-0.1, 1.806, 2.88], CM.blu, 0.004, false); extinguisher(c, [-0.22, 1.53, 2.05]);
-  overhead(c, 3.17, 3.72, 0.6, { ox: 0 }); ck.pend = pendant(c, [0.12, 3.08, 3.68]);
+  cutParts(c, () => overhead(c, 3.17, 3.72, 0.6, { ox: 0 })); ck.pend = pendant(c, [0.12, 3.08, 3.68]);
   // ko'rpa va parda ortda
   rbox(c, [2.1, 0.1, 0.2], [0, 2.36, 1.93], CM.fab2, 0.04, false); for (let i = 0; i < 9; i++) cyl(c, 0.022, 0.022, 0.62, [-0.96 + i * 0.04, 2.8, 1.88], CM.fab, [0, 0, 0], 8, false);
   freeze(c); for (const x of [0.5, -0.62]) ck.wipers.push({ arm: wiper(g, [x, 2.4, 4.075], 0.62, -0.268), rest: PI2 + 0.06, dir: -1, sweep: 1.45 }); return ck;
@@ -253,14 +253,17 @@ export function cabAnim(v, dt, inCab) {
   if (ck.gear) ck.gear.rotation.x = k01(ck.gear.rotation.x, vf < -0.2 || (i.y < 0 && vf < 0.3) ? -0.26 : Math.abs(vf) > 0.2 ? 0.24 : 0, 0.15); if (ck.dump) ck.dump.rotation.x = k01(ck.dump.rotation.x, i.dumpUp ? -0.45 : i.dumpDown ? 0.45 : 0, 0.2);
   if (ck.map) ck.map(i, k, v);
   if (ck.pend) { const p = ck.pend, ax = clamp((vf - (p.l || 0)) / Math.max(dt, 1e-3), -6, 6); p.l = vf; p.va += (-38 * p.a - 1.6 * p.va - ax * 2.2 + (Math.random() - 0.5) * Math.abs(vf) * 6) * dt; p.vb += (-38 * p.b - 1.6 * p.vb + (v.steer || 0) * vf * 1.6 + (Math.random() - 0.5) * (4 + Math.abs(vf) * 6)) * dt; p.a = clamp(p.a + p.va * dt, -0.8, 0.8); p.b = clamp(p.b + p.vb * dt, -0.8, 0.8); p.o.rotation.set(-p.a - v.group.rotation.x, 0, p.b - v.group.rotation.z); }
-  if (!inCab) return; if (ck.cl) ck.cl.update(dt, v); if (ck.mon) { ck.mon.update(dt, v); ck.mon.rm.visible = vf < -0.15 || (i.y < 0 && Math.abs(vf) < 0.2 && !!ck.rear); }
+  if (!inCab) return; if (ck.cl) ck.cl.update(dt, v); if (ck.mon1) ck.mon1.update(dt, v); if (ck.mon) { ck.mon.update(dt, v); ck.mon.rm.visible = vf < -0.15 || (i.y < 0 && Math.abs(vf) < 0.2 && !!ck.rear); }
 }
 /* ---------------- Orqa kamera va yon ko'zgular: kabina ko'rinishida haqiqiy aks ---------------- */
 const mirRT = [0, 1].map(() => { const r = new THREE.WebGLRenderTarget(200, 340); r.texture.wrapS = THREE.RepeatWrapping; r.texture.repeat.x = -1; r.texture.offset.x = 1; return r; }), mirMat = mirRT.map(r => new THREE.MeshBasicMaterial({ map: r.texture, color: 0xe4eaee })), mirCam = new THREE.PerspectiveCamera(34, 200 / 340, 0.6, 320);
-let mirV = null, mirL = [], tick = 0;
+let mirV = null, mirL = [], hid = [], tick = 0;
+/** Kechasi kabina ichi xira yoritiladi: panel va ustunlar qop-qora bo'lib qolmaydi */
+let glowK = -1; export function cabGlow(k) { k = Math.round(k * 50) / 50; if (k === glowK) return; glowK = k; for (const m of [CM.soft, CM.grey, CM.fab, CM.fab2, CM.rub, IM.dash, IM.panel, IM.seat]) if (m && m.emissive) m.emissive.copy(m.color).multiplyScalar(k); }
 function setMirrors(v) {
-  for (const [m, o] of mirL) m.material = o; mirL = []; mirV = v; if (!v) return;
-  v.group.traverse(m => { if (m.isMesh && m.material === MAT.mirror) { m.updateWorldMatrix(true, false); m.getWorldPosition(_p); v.group.worldToLocal(_p); const L = _p.x > (v.cabView().pos[0] || 0) * (v.cabView().frame === v.group ? 1 : 0) ? 0 : 1; mirL.push([m, MAT.mirror, L]); m.material = mirMat[L]; } });
+  for (const [m, o] of mirL) m.material = o; mirL = []; for (const m of hid) m.visible = true; hid = []; mirV = v; if (!v) return; if (v.ck && v.ck.cabs) for (const c of v.ck.cabs) c.visible = true;
+  v.group.traverse(m => { if (m.userData.nocab && m.visible) { hid.push(m); m.visible = false; } });                     // quvur va panjaralar oldni to'smaydi
+  v.group.traverse(m => { if (m.isMesh && m.material === MAT.mirror && !m.userData.nocab) { m.updateWorldMatrix(true, false); m.getWorldPosition(_p); v.group.worldToLocal(_p); const L = _p.x > (v.cabView().pos[0] || 0) * (v.cabView().frame === v.group ? 1 : 0) ? 0 : 1; mirL.push([m, MAT.mirror, L]); m.material = mirMat[L]; } });
 }
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 function shoot(rt, cam) { const a = renderer.shadowMap.autoUpdate, r0 = renderer.getRenderTarget(), tm = renderer.toneMapping; renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(r0); renderer.shadowMap.autoUpdate = a; renderer.toneMapping = tm; }

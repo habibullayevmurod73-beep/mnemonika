@@ -23,7 +23,10 @@ import { MiningTruck } from './vehicles4.js';
 import { Crusher, CRUSH } from './crusher.js';
 import { headBob } from './cockpit.js';
 import { KIT, lodTick } from './kit.js';
-import { cabAnim, cabRender } from './cabin.js';
+import { Goals, takePot } from './goals.js';
+import { dressAll, dressLog } from './detail.js';
+import { splitAll, syncSplits, watchParts, partTick, cullStats } from './cull.js';
+import { cabAnim, cabRender, cabGlow } from './cabin.js';
 import { SET, setOpt, onSet } from './settings.js';
 import { Pipes, PipeJob, P_R } from './pipes.js';
 import * as SND from './audio.js';
@@ -48,7 +51,7 @@ try { state = Object.assign({}, DEF, JSON.parse(localStorage.getItem(SAVE_KEY) |
 state.up = Object.assign({ motor: 0, tire: 0, body: 0, trl: 0 }, state.up); state.ach = state.ach || {};
 if (PLACE) { state.dayCycle = false; state.hour = state.holdHour = PLACE.hour; try { state.up = Object.assign({ motor: 0, tire: 0, body: 0, trl: 0 }, JSON.parse(localStorage.getItem('yuk3d_v1') || '{}').up); } catch (e) {} document.body.classList.add('joy'); }
 G.state = state;
-const save = () => { if (started) { state.nat = nature.pack(); state.pipes = Pipes.pack(); } return localStorage.setItem(SAVE_KEY, JSON.stringify(state)); };
+const save = () => { if (started) { state.nat = nature.pack(); state.pipes = Pipes.pack(); } if (G.noSave) return; return localStorage.setItem(SAVE_KEY, JSON.stringify(state)); };
 const PRICE_SAND = 4000, PRICE_PUSH = 700, PRICE_STONE = 15000, FUEL_PRICE = 120, TOW_PRICE = 15000;
 const need = l => ({ sand: 20 + 10 * (l - 1), stones: 2 + (l - 1), logs: 4 + 2 * (l - 1) });
 const fmt = n => Math.round(n).toLocaleString('ru-RU').replace(/,/g, ' ');
@@ -158,19 +161,64 @@ if (!PLACE)
 }
 
 /* ---------------- To'qnashuv ---------------- */
-function collide(v) {
-  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+/** Texnikaning joyidan qo'zg'alishga qarshiligi: massa, botish, yonlama surish, zanjir */
+const resistOf = (o, lat = 0) => massOf(o) * ((0.25 + (o.wheels.length ? 0 : 0.2)) * (1 + 1.4 * lat) + 1.5 * o.sink) + (o.closed ? 2 : 0) + (o === fura ? fura.nLogs * 0.6 : 0) + (o === crane && crane.out > 0.3 ? 150 : 0);
+function freed(b) { if (b.wasStuck && b.sink < 0.05) { b.wasStuck = false; state.tows = (state.tows || 0) + 1; state.money += 6000; toast(`🛟 ${b.name} qutqarildi! +6 000 so'm`, '#7ee081'); chime(); } }
+/** (nx, nz) yo'nalishda p metr itarish. Kuch yetsa — o suriladi, buriladi va botqoqdan chiqadi. Itaruvchi qaytishi kerak bo'lgan ulush (0…1) qaytadi */
+function shoveVeh(v, o, nx, nz, p, z, F, dt) {
+  const lx = Math.cos(o.yaw), lz = -Math.sin(o.yaw), lat = Math.abs(nx * lx + nz * lz), R = resistOf(o, lat); if (F <= 0) return 1;
+  if (o.blk > 0 || F < R * 0.9) { if (o.blk <= 0 || !o.blk) toast(`⛔ ${v.name} kuchi yetmayapti — og'irroq texnika bilan itaring`, '#ff8a80', 'weakp', 3); return 1; }
+  const sh = clamp(R / (F + R), 0.08, 0.8), mv = Math.min(p * (1 - sh), 0.25);
+  if (o.sink > 0.3) { toast(`💪 ${o.name} botqoqdan itarib chiqarilmoqda...`, '#ffd27a', 'pushing', 3); if (Math.random() < 0.5) emit(o.x + nx * o.halfW, o.group.position.y + 0.2, o.z + nz * o.halfW, nx * 1.5 + Math.random() - 0.5, 1.2 + Math.random() * 1.6, nz * 1.5 + Math.random() - 0.5, COL.mud, 1.2, 1); }
+  o.shift(nx * mv, nz * mv, dt); o.yaw += clamp(mv * (nx * lx + nz * lz) * z / (o.halfL * o.halfL * 0.5 + z * z), -0.03, 0.03); o.shoved = 0.3; v.pushR = Math.max(v.pushR || 0, clamp(R / F, 0.1, 1)); v.pushT = 0.3; freed(o); return sh;
+}
+/** Itarish kuchi: shu tomonga gaz berilganda yoki zanjirli burilganda */
+const effort = (v, nx, nz) => { if (v !== active) return 0; const i = v.inp || {}, k = nx * Math.sin(v.yaw) + nz * Math.cos(v.yaw), a = (i.y || 0) * k > 0.12 ? Math.min(1, Math.abs(i.y)) : 0, b = !v.wheels.length && Math.abs(i.x || 0) > 0.2 ? 0.55 : 0; return (v.pull || 18) * Math.max(a, b) * (1 - 0.5 * v.sink); };
+function hitVehicles(v, dt) {
+  const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw); let top = 0, tn = null;
+  for (const o of vehicles) if (o !== v && Math.abs(o.x - v.x) < 26 && Math.abs(o.z - v.z) < 26) {
+    if (o === active && v.shoved > 0) continue;                                                     // juftlikni itarayotgan tomon hal qiladi
+    const O = o.hull || o.circles, ofx = Math.sin(o.yaw), ofz = Math.cos(o.yaw), E = o.extra || [];
+    for (const c of v.hull || v.circles) for (let q = 0; q < O.length + E.length; q++) {
+      const cx = v.x + fx * c.z + fz * (c.x || 0), cz = v.z + fz * c.z - fx * (c.x || 0), e = q < O.length ? O[q] : null, t = e ? null : E[q - O.length], ox = e ? o.x + ofx * e.z + ofz * (e.x || 0) : t.x, oz = e ? o.z + ofz * e.z - ofx * (e.x || 0) : t.z, dx = cx - ox, dz = cz - oz, rr = c.r + (e || t).r, d2 = dx * dx + dz * dz; if (d2 >= rr * rr || d2 < 1e-6) continue;
+      const d = Math.sqrt(d2), p = rr - d, nx = dx / d, nz = dz / d, al = e ? 1 : Math.abs(nx * ofx + nz * ofz) > 0.7 ? 1 : 0, sh = al ? shoveVeh(v, o, -nx, -nz, p, e ? e.z : 0, effort(v, -nx, -nz), dt) : 1;
+      v.x += nx * p * sh; v.z += nz * p * sh; if (sh > top) { top = sh; tn = [nx, nz]; }
+    }
+  }
+  if (tn) {
+    const vn = v.vx * tn[0] + v.vz * tn[1]; if (vn < 0) {
+      if (top >= 1) { v.hitV = Math.max(v.hitV || 0, -vn); v.vx -= tn[0] * vn * 1.3; v.vz -= tn[1] * vn * 1.3; if (v.spd !== undefined) v.spd *= 0.5; }
+      else { if (!(v.pushing > 0)) v.hitV = Math.max(v.hitV || 0, -vn * 0.6); const k = Math.min(0.5, top * 3 * dt); v.vx -= tn[0] * vn * k; v.vz -= tn[1] * vn * k; if (v.spd !== undefined) v.spd *= 1 - k; }
+    }
+    v.pushing = 0.4;
+  }
+}
+/** Ekskavator cho'michi: yer yaqinida (kuzov polidan past) boshqa texnikaga tegsa — itaradi; kuchi yetmasa strela to'xtaydi */
+const ARMK = ['swing', 'boomA', 'stickA', 'bucketA'];
+function hitBucket(e, dt) {
+  const i = e.inp || {}, mv = e.arm || Math.abs(i.y || 0) > 0.1, S = e.S || 1, F = 48 * (e.massT || 22) / 22, ps = [e.pose().clone(), e.bucket.getWorldPosition(new THREE.Vector3())]; let stop = false;
+  for (const o of vehicles) if (o !== e && Math.hypot(o.x - ps[0].x, o.z - ps[0].z) < 14) for (const P of ps) {
+    if (P.y > o.group.position.y + 1.45) continue; const ofx = Math.sin(o.yaw), ofz = Math.cos(o.yaw);
+    for (const c of o.hull || o.circles) { const dx = o.x + ofx * c.z + ofz * (c.x || 0) - P.x, dz = o.z + ofz * c.z - ofx * (c.x || 0) - P.z, rr = c.r * 0.92 + 0.35 * S, d = Math.hypot(dx, dz); if (d >= rr || d < 1e-3) continue;
+      if (mv && shoveVeh(e, o, dx / d, dz / d, rr - d, c.z, F, dt) >= 1) stop = true; }
+  }
+  if (stop && e._pa) { ARMK.forEach((k, j) => { e[k] = e._pa[j]; e.W[j] = 0; }); e.applyArm(); } else e._pa = ARMK.map(k => e[k]);
+}
+/** Shu nuqtada boshqa texnika bormi — cho'mich uning tagini kovlamaydi, itaradi */
+const vehAt = (v, x, z, r) => vehicles.some(o => o !== v && Math.hypot(o.x - x, o.z - z) < 9 && (o.hull || o.circles).some(c => Math.hypot(o.x + Math.sin(o.yaw) * c.z + Math.cos(o.yaw) * (c.x || 0) - x, o.z + Math.cos(o.yaw) * c.z - Math.sin(o.yaw) * (c.x || 0) - z) < c.r + r));
+let cdt = 1 / 60;
+function collide(v, dt = cdt) {
+  hitVehicles(v, dt); const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), pas = v !== active;
   for (const c of v.circles) {
     let cx = v.x + fx * c.z, cz = v.z + fz * c.z;
     const push = (ox, oz, or) => {
       const dx = cx - ox, dz = cz - oz, d2 = dx * dx + dz * dz, rr = c.r + or;
       if (d2 < rr * rr && d2 > 1e-6) {
         const d = Math.sqrt(d2), p = rr - d, nx = dx / d, nz = dz / d;
-        v.x += nx * p; v.z += nz * p; cx += nx * p; cz += nz * p;
+        v.x += nx * p; v.z += nz * p; cx += nx * p; cz += nz * p; if (pas && p > 0.01) v.blk = 0.25;
         const vn = v.vx * nx + v.vz * nz; if (vn < 0) { v.hitV = Math.max(v.hitV || 0, -vn); v.vx -= nx * vn * 1.3; v.vz -= nz * vn * 1.3; if (v.spd !== undefined) v.spd *= 0.5; }
       }
     };
-    for (const o of vehicles) if (o !== v) { for (const oc of o.circles) push(o.x + Math.sin(o.yaw) * oc.z, o.z + Math.cos(o.yaw) * oc.z, oc.r); if (o.extra) for (const e of o.extra) push(e.x, e.z, e.r); }
     if (!PLACE) farm.cols(v, push);
     timber.cols((x, z, r, o, t) => {
       const dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz), rr = c.r + r; if (d >= rr || d < 1e-3) return;
@@ -375,7 +423,7 @@ function excavatorLogic(dt, e) {
   const S = e.S, CP = e.cap; e.tip.getWorldPosition(tA);
   const my = tB.set(0, -1, 0).transformDirection(e.bucket.matrixWorld).y;
   const f = fieldAt(tA.x, tA.z);
-  if (f && !e.stoneIn && !e.sling && e.load < CP && my > -0.7 && tA.y < terrainH(tA.x, tA.z) + 0.15 * S) {
+  if (f && !vehAt(e, tA.x, tA.z, 0.2) && !e.stoneIn && !e.sling && e.load < CP && my > -0.7 && tA.y < terrainH(tA.x, tA.z) + 0.15 * S) {
     const dig = CP * (Math.max(0, e.dBucket) * 0.8 + Math.max(0, e.dStick) * (e.grading ? 0 : 0.4)) * (1 - 0.45 * land.hardAt(tA.x, tA.z));
     if (dig > 0) {
       const got = f.remove(tA.x, tA.z, Math.min(dig, CP - e.load), 0.85 * S);
@@ -410,7 +458,7 @@ function excavatorLogic(dt, e) {
 function wheelLoaderLogic(dt) {
   const e = wl; e.tip.getWorldPosition(tA);
   const f = fieldAt(tA.x, tA.z), vf = e.vf;
-  if (f && !e.stoneIn && e.load < e.cap && e.tilt > -0.35 && tA.y < terrainH(tA.x, tA.z) + 0.3) {
+  if (f && !vehAt(e, tA.x + Math.sin(e.yaw) * 0.8, tA.z + Math.cos(e.yaw) * 0.8, 1.3) && !e.stoneIn && e.load < e.cap && e.tilt > -0.35 && tA.y < terrainH(tA.x, tA.z) + 0.3) {
     const dig = (Math.max(0, vf) * 0.45 + Math.max(0, e.dTilt) * 6 + (e.lift > -0.3 || Math.abs(vf) < 0.05 ? 0 : 0.05)) * dt * 0.9;
     if (dig > 0) {
       const got = f.remove(tA.x + Math.sin(e.yaw) * 0.3, tA.z + Math.cos(e.yaw) * 0.3, Math.min(dig, e.cap - e.load), 1.35);
@@ -597,7 +645,7 @@ function towToggle() {
     for (const f of [true, false]) { endOf(b, f, tB); const d = Math.hypot(tB.x - tA.x, tB.z - tA.z); if (d < bd) { bd = d; best = { b, f }; } }
   }
   if (!best) { toast("Tros uchun boshqa texnikaga orqa tomoningiz bilan yaqinlashing (10 m)", '#ff8a80', 'notow', 2); return; }
-  tow = { a, b: best.b, front: best.f, stuck0: best.b.sink, L: Math.max(3, bd + 0.3), mesh: new THREE.Mesh(new THREE.BufferGeometry(), towMat) };
+  tow = { a, b: best.b, front: best.f, L: Math.max(3, bd + 0.3), mesh: new THREE.Mesh(new THREE.BufferGeometry(), towMat) };
   tow.mesh.castShadow = true; scene.add(tow.mesh);
   toast(`🔗 Tros ulandi: ${a.icon} → ${best.b.icon} ${best.b.name}. Oldinga yuring!`, '#ffd27a');
 }
@@ -610,7 +658,7 @@ function towLogic(dt) {
   if (d > tow.L) {
     const ex = d - tow.L, nx = dx / d, nz = dz / d;
     const strength = (a.pull || 18) * (1 - 0.5 * a.sink) * (a === active && Math.abs(readInput(a).y) > 0.1 ? 1 : 0.35);
-    const resist = massOf(b) * (0.25 + 1.5 * b.sink) + (b.closed ? 2 : 0);
+    const resist = resistOf(b);
     const share = strength > resist * 0.6 ? clamp(resist / (strength + resist), 0.1, 0.85) : 1;
     a.x += nx * -ex * share; a.z += nz * -ex * share;
     if (share >= 1) {
@@ -619,12 +667,12 @@ function towLogic(dt) {
       if (Math.random() < 0.6) emit(a.x - Math.sin(a.yaw) * a.halfL, a.group.position.y + 0.3, a.z - Math.cos(a.yaw) * a.halfL, (Math.random() - 0.5) * 2, 2 + Math.random() * 2, (Math.random() - 0.5) * 2, COL.mud, 1.2, 1);
     } else {
       const mv = ex * (1 - share);
-      b.x += nx * mv; b.z += nz * mv; b.towSpd = mv / Math.max(dt, 1e-3);
+      const s0 = b.sink; b.shift(nx * mv, nz * mv, dt);
       const want = Math.atan2(nx, nz) + (tow.front ? 0 : Math.PI);
       b.yaw += Math.atan2(Math.sin(want - b.yaw), Math.cos(want - b.yaw)) * Math.min(1, mv * 0.12);
-      if (b.sink > 0.02) { b.sink = Math.max(0, b.sink - mv * 0.22); if (Math.random() < 0.5) emit(b.x, b.group.position.y + 0.2, b.z, (Math.random() - 0.5) * 3, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 3, COL.mud, 1.2, 1); }
+      if (s0 > 0.02) { if (Math.random() < 0.5) emit(b.x, b.group.position.y + 0.2, b.z, (Math.random() - 0.5) * 3, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 3, COL.mud, 1.2, 1); }
       if (b.sink > 0.3) toast(`⛓ ${b.name} botqoqdan sug'urib olinmoqda...`, '#ffd27a', 'pulling', 3);
-      if (tow.stuck0 > 0.5 && b.sink < 0.05) { tow.stuck0 = 0; state.tows = (state.tows || 0) + 1; state.money += 6000; toast(`🛟 ${b.name} qutqarildi! +6 000 so'm`, '#7ee081'); chime(); }
+      freed(b);
     }
   }
   // tros: osilib turuvchi zanjir chizig'i
@@ -721,12 +769,14 @@ function placeCam(dt, first) {
   cam.o = first || cam.o === undefined ? k : cam.o + (k - cam.o) * (1 - Math.exp(-(k < cam.o ? 12 : 2) * dt)); if (cam.o < 0.995) p.set(t.x + (p.x - t.x) * cam.o, t.y + (p.y - t.y) * cam.o + (1 - cam.o) * 2.5, t.z + (p.z - t.z) * cam.o);
   if (T && Math.abs(t.x - T.x) < T.w + 1 && t.z < T.z + 9) { const q = smooth(T.z + 9, T.z - 1, t.z); p.y = lerp(p.y, Math.min(p.y, 5), q); if (p.z < T.z + 3) { p.x = clamp(p.x, T.x - 3.6, T.x + 3.6); p.y = Math.min(p.y, 5); p.z = Math.max(p.z, T.z - T.L + 1.5); } }
 }
+let glassIn = null;
 function updateCamera(dt, first) {
   if (!started && !first) { cam.t.copy(Menu.camera(dt)); uFoc.value = 0; sunAt(); return; } Menu.camOff();
   const v = active;
   const cabOn = cam.mode === 'cab';
-  if (MAT.glass.opacity !== (cabOn ? 0.12 : 0.55)) { MAT.glass.opacity = cabOn ? 0.12 : 0.55; MAT.glass.color.setHex(cabOn ? 0x6a7c88 : 0x0b141c); }
-  MAT.cabGlass.opacity = cabOn ? 0.07 : 0.3; MAT.cabGlass.envMapIntensity = cabOn ? 0.35 : 1.5;
+  if (MAT.glass.opacity !== (cabOn ? 0.03 : 0.55)) { MAT.glass.opacity = cabOn ? 0.03 : 0.55; MAT.glass.color.setHex(cabOn ? 0x000000 : 0x0b141c); }
+  // ichkaridan oyna deyarli ko'rinmaydi: o'z chirog'idan oqarib, manzarani xiralashtirmaydi
+  if (cabOn !== glassIn) { glassIn = cabOn; MAT.cabGlass.opacity = cabOn ? 0.03 : 0.3; MAT.cabGlass.envMapIntensity = cabOn ? 0.3 : 1.5; MAT.cabGlass.color.setHex(cabOn ? 0x000000 : 0x7fb4cc); }
   if (cabOn) {
     const cv = v.cabView(), fr = cv.frame; fr.updateMatrixWorld(true);
     const hb = headBob(v, dt || 1 / 60); if (!SET.shake) hb.x = hb.y = hb.z = hb.roll = 0;
@@ -890,7 +940,7 @@ function updateHUD() {
   let mh = `Buyurtma <b>${state.lvl}</b>: qum <b>${state.gotSand.toFixed(1)}</b>/${n.sand} t · tosh <b>${state.gotStones}</b>/${n.stones} · xoda <b>${state.gotLogs}</b>/${n.logs}`;
   if (trip) mh += ` · 🚛 reys <b>${mmss(time - trip.t0)}</b>`;
   if (rush) mh += ` · <span class="rush${rush.left < 60 ? ' hot' : ''}">⚡ ${rush.kind === 'sand' ? rush.got.toFixed(1) + '/' + rush.amt + ' t' : rush.got + '/' + rush.amt + (rush.kind === 'log' ? ' xoda' : ' tosh')} ${mmss(rush.left)}</span>`;
-  $('mission').innerHTML = PLACE ? `📍 <b>${PLACE.n}</b> · erkin ish` : mh;
+  $('mission').innerHTML = PLACE ? goals.head() : mh;
   { const h = state.hour ?? 9, hh = Math.floor(h), mm = Math.floor((h - hh) * 6) * 10, nt = h < 5.5 || h > 19.5;
     $('clock').textContent = `${nt ? '🌙' : h < 7.5 || h > 17.5 ? '🌇' : '☀️'} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
     if (nt !== G.wasNight) { if (G.wasNight !== undefined) toast(nt ? "🌙 Tun tushdi — faralar yoqildi, ehtiyot bo'ling" : '🌅 Tong otdi!', '#cfe3ff'); G.wasNight = nt; } }
@@ -943,10 +993,10 @@ function updateHUD() {
     html += `Ilgak: <b>${crane.held ? crane.held.pal ? crane.held.pal.n : crane.held.pipe ? 'quvur' : '🪨 tosh' : "bo'sh"}</b> · radius <b>${R.toFixed(1)} m</b><br>Yuk: <b>${qt.toFixed(1)}</b> / ${cap.toFixed(1)} t<div class="bar"><i style="width:${pc}%;background:${pc > 98 ? '#ef5350' : pc > 80 ? '#ffb74d' : '#34c759'}"></i></div>Tros: ${crane.cable.toFixed(1)} m · strela: ${(9 + crane.ext).toFixed(1)} m<br>Tayanchlar: ${crane.out > 0.95 ? '✅ tushirilgan' : crane.out > 0.02 ? '⏳ ...' : "yig'ilgan"}`;
   }
   if (tow) html += `<br>⛓ Tros: ${tow.a.icon} → ${tow.b.icon} ${tow.b.name}`;
-  if (v.sink > 0.85) status = 'Botib qoldi! Boshqa texnika bilan K — tros, yoki T — evakuator';
+  if (v.sink > 0.85) status = 'Botib qoldi! Boshqa texnika bilan torting (K — tros) yoki itaring, yoki T — evakuator';
   else if (v.sink > 0.4) status = 'Botib ketyapti! Tezlikni oshiring!';
   if (!status && surface(v.x, v.z).rain > 0.3) status = "🌧️ Yo'l sirpanchiq — ehtiyot bo'ling";
-  if (PLACE) { $('vinfo').innerHTML = html; $('status').textContent = status; return; }
+  if (PLACE) { const gh = goals.hud(v, Math.atan2(cam.t.x - camera.position.x, cam.t.z - camera.position.z)); if (gh) html += `<div style="margin-top:5px">${gh}</div>`; $('vinfo').innerHTML = html; $('status').textContent = status; return; }
   const rh = roads.hud(v, Math.atan2(cam.t.x - camera.position.x, cam.t.z - camera.position.z)); if (rh) html += `<div style="margin-top:5px">${rh}</div>`;
   const sh = site.hud(v); if (sh) html += `<div style="margin-top:5px">${sh}</div>`;
   const fh = farm.hud(v); if (fh) html += `<div style="margin-top:5px">${fh}</div>`;
@@ -1018,6 +1068,7 @@ function toggleMap(on) {
 }
 $('mapBtn').onclick = () => toggleMap();
 function openJobs() {
+  if (PLACE) { const w = $('joblist'); $('jobs').querySelector('h2').textContent = `📋 ${PLACE.n} — vazifalar`; w.innerHTML = goals.listHtml(); w.querySelectorAll('button[data-job]').forEach(b => b.onclick = () => { if (b.dataset.job !== 'reset') { goals.select(+b.dataset.job); $('jobs').classList.add('hide'); return; } if (!b.dataset.y) { b.dataset.y = 1; b.textContent = 'Ha, qaytarish'; return; } G.noSave = true; localStorage.removeItem(SAVE_KEY); idbSet(LAND_KEY, null).then(() => location.reload()); }); $('jobs').classList.remove('hide'); return; }
   const w = $('joblist'); w.innerHTML = roads.listHtml();
   w.querySelectorAll('button[data-job]').forEach(b => b.onclick = () => { roads.select(b.dataset.job); $('jobs').classList.add('hide'); });
   { const [t, p, k] = farm.text(); w.insertAdjacentHTML('beforeend', `<div class="up job"><div class="ic">🚜</div><div class="t"><b>Ferma: ${t.slice(t.indexOf(' ') + 1)}</b><span>Tayyor: ${p}%${k ? ` · traktorga ${k} ulang` : ''} · poddonlarni do'konga eltish: ${state.pals || 0} ta</span></div></div>`); }
@@ -1045,15 +1096,16 @@ function startGame() {
   if (Menu.paused || started) { Menu.close(); return; }
   Menu.close(); started = true; initAudio(); for (const k in keys) keys[k] = false; if (began) return; began = true; if (SET.cabStart) cam.mode = 'cab';
   if (isTouch) $('fsBtn').click();
-  if (PLACE) { setActive(PLACE.start); toast(`📍 ${PLACE.n}: erkin ish — qazing, suring, tashing`, '#ffc94d'); return; }
+  if (PLACE) { setActive(PLACE.start); if (goals.cur) goals.card(); else toast(`📍 ${PLACE.n}: barcha vazifalar bajarilgan — erkin ish`, '#ffc94d'); return; }
+  { const p = takePot(); if (p) { state.money += p; save(); setTimeout(() => toast(`💰 Joylardagi vazifalar uchun +${fmt(p)} so'm`, '#7ee081'), 1200); } }
   setActive(3); toast("Buldozer bilan yopiq yo'llarni oching! Sariq ustun — ish joyi", '#ffc94d');
   if (!isTouch && !localStorage.getItem('yuk3d_helpSeen')) { toggleHelp(true); localStorage.setItem('yuk3d_helpSeen', '1'); setTimeout(() => toggleHelp(false), 14000); }
   setTimeout(() => toast("📋 Ishlar — ro'yxat · Karyerda ekskavator bilan qum ortib, omborga eltish ham mumkin", '#ffc94d'), 3000);
 }
 for (const o of [exc.bucket, giant.bucket, miniX.bucket, dozer.blade, wl.bucket]) o.traverse(q => { if (q.material === MAT.yellow || q.material === MAT.yellowDark || q.material === MAT.orange) q.material = MAT.tool; });
 initWeather(vehicles); const JOBCB = { toast, showCard, pay: n => { state.money += n; chime(); save(); } }; hideLegacy(true); Pipes.init(blocks, state, JOBCB); hideLegacy(false); if (PLACE) { blocks.length = 0; Pipes.list.length = 0; }
-if (PLACE) dressSnow(); setActive(PLACE ? PLACE.start : 1); updateCamera(0, true); landTick(0, true);
-window.__post = Post; window.__yuk = { giant, mini: miniX, vehicles, Post, Pipes, PipeJob, SND, Menu, WX, SET, setOpt, SnowJob, JOBCB, farm, roller, land, view, grassRing, roads, JOBS, scene, renderer, camera, G, mine, adt, wl, tractor, fork, kamaz, exc, crane, dozer, fura, loader, timber, keys, state, blocks, setActive, hookToggle, towToggle, getTow: () => tow, quarryF, depotF, site, crusher, waterStats, nature };
+if (PLACE) dressSnow(); const goals = PLACE ? new Goals({ state, G, truck: fura, showCard, chime, save }) : null; setActive(PLACE ? PLACE.start : 1); updateCamera(0, true); landTick(0, true);
+window.__post = Post; window.__yuk = { goals, giant, mini: miniX, vehicles, Post, Pipes, PipeJob, SND, Menu, WX, SET, setOpt, SnowJob, JOBCB, farm, roller, land, view, grassRing, roads, JOBS, scene, renderer, camera, G, mine, adt, wl, tractor, fork, kamaz, exc, crane, dozer, fura, loader, timber, keys, state, blocks, setActive, hookToggle, towToggle, getTow: () => tow, quarryF, depotF, site, crusher, waterStats, nature };
 /* Ekran o'lchami: telefon burilganda (iOS kech xabar beradi) — kanvasning haqiqiy o'lchami bo'yicha */
 let fitW = 0, fitH = 0;
 function fitCanvas() {
@@ -1085,7 +1137,7 @@ function frame(now) {
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); toast("⚠ Grafika qayta ishga tushirilmoqda... Garajda sifatni pasaytiring", '#ffb74d'); });
 canvas.addEventListener('webglcontextrestored', () => location.reload());
 window.__yuk.cam = cam;
-window.__yuk.step = (sec, render = false) => { for (let t = 0; t < sec; t += 1 / 30) tick(1 / 30, !render); if (render) draw(); };
+window.__yuk.step = (sec, render = false) => { for (let t = 0; t < sec; t += 1 / 30) tick(1 / 30, true); if (render) draw(); }; window.__cull = cullStats; window.__dress = dressLog;
 addEventListener('visibilitychange', () => { if (document.hidden) saveLand(); });
 /** Yer ko'rinishi, o't, daraxt va butalar o'zgargan tuproqqa moslashadi */
 function landTick(dt, all) {
@@ -1102,7 +1154,8 @@ function tick(dt, noRender) {
   if (started) {
     const inp = readInput(active);
     for (const v of vehicles) v.update(dt, v === active ? inp : null);
-    for (const v of vehicles) if (v === active || Math.abs(v.vx) + Math.abs(v.vz) > 0.01) collide(v);
+    cdt = dt; for (const v of vehicles) { v.blk = Math.max(0, (v.blk || 0) - dt); v.shoved = Math.max(0, (v.shoved || 0) - dt); v.pushing = Math.max(0, (v.pushing || 0) - dt); if ((v.pushT = Math.max(0, (v.pushT || 0) - dt)) <= 0) v.pushR = 0; }
+    collide(active, dt); if (active.isExc) hitBucket(active, dt); for (const v of vehicles) if (v !== active && (v.shoved > 0 || (v.towSpd || 0) > 0.2 || Math.abs(v.vx) + Math.abs(v.vz) > 0.01)) collide(v, dt);
     for (const v of vehicles) v.place(0);
     if (active === crane && inp && (inp.swing || inp.boom || inp.tele || inp.cable) && crane.out < 0.95) toast('⏳ Tayanchlar tushirilmoqda...', '#ffd27a', 'outr', 2);
     if (active === crane && inp && Math.abs(inp.y) > 0.1 && crane.out > 0.02) toast("⏳ Tayanchlar yig'ilmoqda...", '#ffd27a', 'outr2', 2);
@@ -1141,9 +1194,12 @@ function tick(dt, noRender) {
   for (const v of [kamaz, fura, dozer, adt, mine]) v.head.intensity = headI;
   // ish chirog'i: faralari yo'q texnika (ekskavator, kran, yog'och krani) uchun tunda tepadan yoritadi
   const wlOn = !active.head && day < 0.6; workL.intensity = wlOn ? 260 * (1 - day) : 0;
-  if (wlOn) { const fx = Math.sin(active.yaw), fz = Math.cos(active.yaw); workL.position.set(active.x - fx * 1.5, active.group.position.y + 7, active.z - fz * 1.5); workL.target.position.set(active.x + fx * 7, active.group.position.y, active.z + fz * 7); }
+  { const inC = cam.mode === 'cab', al = active.yaw + (active.swing || 0), fx = Math.sin(al), fz = Math.cos(al), gy = active.group.position.y; cabGlow(started && inC ? (1 - day) * 0.09 : 0);
+    // kabinadan qaralganda chiroq oldinga ko'chadi: o'z kabinasi va strelasini oqartirib yubormaydi
+    if (wlOn && inC) { const f = 2.2 + active.halfL * 0.5; workL.intensity *= 0.55; workL.position.set(camera.position.x + fx * f, camera.position.y + 2.2, camera.position.z + fz * f); workL.target.position.set(active.x + fx * (f + 12), gy, active.z + fz * (f + 12)); }
+    else if (wlOn) { workL.position.set(active.x - fx * 1.5, gy + 7, active.z - fz * 1.5); workL.target.position.set(active.x + fx * 7, gy, active.z + fz * 7); } }
   if (G.water) { const n = G.water.material.normalMap; n.offset.x += dt * (0.012 + rainI * 0.05); n.offset.y += dt * 0.008; }
-  if (PLACE) tickPlace(dt, time, camera.position, active, vehicles); else { updateScenery(dt, time, day < 0.45); updateTown(dt, vehicles, state.roads, 1 - clamp(day * 1.6, 0, 1), camera.position, () => horn(true)); updateRising(dt); updateWater(dt, vehicles); }
+  if (PLACE) { tickPlace(dt, time, camera.position, active, vehicles); if (started) goals.update(dt, active, time); } else { updateScenery(dt, time, day < 0.45); updateTown(dt, vehicles, state.roads, 1 - clamp(day * 1.6, 0, 1), camera.position, () => horn(true)); updateRising(dt); updateWater(dt, vehicles); }
   if (G.stream) { const n = G.stream.material.normalMap; n.offset.x += dt * (0.09 + rainI * 0.08); n.offset.y += dt * 0.01 * Math.sin(time * 0.3); }
   if (started && (active.water || 0) > 0.7 && active.sink > 0.6) toast(`💧 ${active.name} suvga botib qoldi! Boshqa texnikaga o'tib, tros (K) bilan tortib chiqaring`, '#7fd3ff', 'drown', 8);
   if (G.mist) for (const s of G.mist) { s.position.x += dt * s.userData.v; if (s.position.x > 170) s.position.x = 90; }
@@ -1155,13 +1211,13 @@ function tick(dt, noRender) {
   saveT += dt; if (saveT > 6) { saveT = 0; save(); if (++landN % 4 === 0) saveLand(); }
   if (!noRender) draw();
 }
-function draw() { cabRender(active, cam.mode === 'cab' && started); Post.render(); }
+function draw() { syncSplits(); partTick(camera); cabRender(active, cam.mode === 'cab' && started); Post.render(); }
 /* Oldindan tayyorlash: videokarta dasturlari va teksturalar o'yin boshlangunga qadar, foizi ko'rinib yuklanadi — keyin qotish bo'lmaydi */
 const WL = window.__warm = [], wl_ = n => WL.push([n, Math.round(performance.now()), renderer.info.programs.length]);
 async function warm() {
   wl_('bosh');
   const P = window.__prog, nap = () => new Promise(r => { let d = 0; const f = () => { if (!d) { d = 1; r(); } }; setTimeout(f, 40); requestAnimationFrame(f); }); window.__yukOK = true; fitCanvas(); P(72); await nap();
-  for (const v of vehicles) v.updateVisual(); scene.updateMatrixWorld(true); const tg = Post.on ? Post.target : null;
+  for (const v of vehicles) v.updateVisual(); scene.updateMatrixWorld(true); dressAll(vehicles); await nap(); const tg = Post.on ? Post.target : null;
   // yuk materiallari (tekis uyum va kesak ko'rinishi) ham tayyor bo'lsin
   const tmp = new THREE.Group(), g0 = new THREE.PlaneGeometry(0.01, 0.01); for (const m of LOAD_MAT) { const a = new THREE.Mesh(g0, m), b = new THREE.InstancedMesh(g0, m, 1); a.receiveShadow = b.receiveShadow = true; b.setMatrixAt(0, new THREE.Matrix4()); tmp.add(a, b); } tmp.position.y = -50; scene.add(tmp);
   try {
@@ -1174,7 +1230,7 @@ async function warm() {
     for (let a = 0; a < all.length; a += 60) { const B = all.slice(a, a + 60); for (const [o, m] of B) o.layers.mask = m; renderer.setRenderTarget(tg); renderer.render(scene, camera); for (const [o] of B) o.layers.mask = 0; if (performance.now() - t > 24) { P(93 + 6 * a / all.length); await nap(); t = performance.now(); } }
     for (const [o, m, f] of all) { o.layers.mask = m; o.frustumCulled = f; } renderer.setRenderTarget(null);
   } catch (e) { console.warn('tayyorlash', e); renderer.setRenderTarget(null); }
-  scene.remove(tmp); wl_('chizish'); draw(); wl_('tayyor'); P(100); await nap();
+  scene.remove(tmp); wl_('chizish'); splitAll(scene); for (const v of vehicles) watchParts(v.group); partTick(camera, true); draw(); wl_('tayyor'); P(100); await nap();
   $('startBtn').disabled = false; $('startBtn').textContent = FRESH ? "O'yinni boshlash" : 'Davom etish'; Menu.ready?.(); last = performance.now(); requestAnimationFrame(frame);
 }
 warm();

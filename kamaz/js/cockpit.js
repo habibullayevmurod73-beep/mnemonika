@@ -119,15 +119,30 @@ function crease(g, cos = 0.64) {
   for (let v = 0; v < n * 3; v++) { const k = key(v * 3), a = H.get(k), t = v / 3 | 0; if (a) a.push(t); else H.set(k, [t]); }
   for (let v = 0; v < n * 3; v++) { const t = v / 3 | 0, a = H.get(key(v * 3)); let x = 0, y = 0, z = 0; for (const q of a) { const o = q * 4; if (F[o] * F[t * 4] + F[o + 1] * F[t * 4 + 1] + F[o + 2] * F[t * 4 + 2] > cos) { x += F[o] * F[o + 3]; y += F[o + 1] * F[o + 3]; z += F[o + 2] * F[o + 3]; } } const l = Math.hypot(x, y, z); if (l > 1e-12) { N[v * 3] = x / l; N[v * 3 + 1] = y / l; N[v * 3 + 2] = z / l; } }
 }
+/** f ichida qo'shilgan qismlar belgilanadi. cut — butunlay olinadi (KIT raqamlari siljimasligi uchun freeze paytida), nocab — kabina ichidan qaralganda yashirinadi */
+const tagNew = (p, key, f) => { const n = p.children.length; f(); for (let i = n; i < p.children.length; i++) p.children[i].userData[key] = true; };
+/** Birlashtirilgan meshlardan ok(x,y,z) joydagi uchburchaklarni ajratib, kabina ichidan yashirinadigan alohida meshga oladi */
+export function cabCarve(p, ok) {
+  for (const m of [...p.children]) {
+    if (!m.isMesh || m.children.length || m.isInstancedMesh || m.userData.nocab || !m.geometry.attributes.position) continue;
+    m.updateMatrix(); const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, P = g.attributes.position, v = new THREE.Vector3(), A = [], B = [];
+    for (let t = 0; t < P.count; t += 3) { let k = 0; for (let j = 0; j < 3; j++) { v.fromBufferAttribute(P, t + j).applyMatrix4(m.matrix); k += ok(v.x, v.y, v.z) ? 1 : 0; } (k === 3 ? B : A).push(t); }
+    if (!B.length) continue;
+    const pick = L => { const o = new THREE.BufferGeometry(); for (const n in g.attributes) { const a = g.attributes[n], q = a.itemSize * 3, d = new a.array.constructor(L.length * q); L.forEach((t, i) => d.set(a.array.subarray(t * a.itemSize, t * a.itemSize + q), i * q)); o.setAttribute(n, new THREE.BufferAttribute(d, a.itemSize, a.normalized)); } return o; };
+    const h = new THREE.Mesh(pick(B), m.material); h.position.copy(m.position); h.quaternion.copy(m.quaternion); h.scale.copy(m.scale); h.castShadow = m.castShadow; h.receiveShadow = m.receiveShadow; h.userData.nocab = h.userData.keep = true; m.geometry = pick(A); p.add(h);
+  }
+}
+export const cutParts = (p, f) => tagNew(p, 'cut', f), cabHide = (p, f) => tagNew(p, 'nocab', f);
 export function freeze(parent, kid) {
   parent.updateMatrix(); const id = kid ?? (FRZ.skip ? -1 : FZ++), L0 = parent.children.filter(ch => ch.isMesh && !ch.children.length && !ch.userData.keep && ch.material !== MAT.mirror && !ch.isInstancedMesh && !ch.isSkinnedMesh);
   if (window.__kitDump) window.__kitDump(id, L0, matName);
   // Blender'da tayyorlangan mayda detallar: payvand choki, boltlar, yumaloqlangan qirralar (tools/kit.py)
   const kt = KIT.parts[id]; if (kt && kt.n === L0.length) { for (const [i, g] of kt.rep) { const o = L0[i]; o.geometry = g; } for (const [mn, g] of kt.add) if (MAT[mn]) { const m = new THREE.Mesh(g, MAT[mn]); m.receiveShadow = true; m.userData.keep = true; m.userData.far = 110; KIT.lod.push(m); parent.add(m); } }
+  for (const ch of [...parent.children]) if (ch.userData.cut) parent.remove(ch);
   const buckets = new Map();
   for (const ch of [...parent.children]) {
     if (!ch.isMesh || ch.children.length || ch.userData.keep || ch.material === MAT.mirror || ch.isInstancedMesh || ch.isSkinnedMesh) continue;
-    const key = ch.material.uuid + (ch.castShadow ? 'c' : 'n');
+    const key = ch.material.uuid + (ch.castShadow ? 'c' : 'n') + (ch.userData.nocab ? 'h' : '');
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(ch);
   }
@@ -145,7 +160,7 @@ export function freeze(parent, kid) {
     if (!merged) continue;
     if (list[0].material.userData.surf?.mode === 'paint') crease(merged);
     const mm = new THREE.Mesh(merged, list[0].material);
-    mm.castShadow = list[0].castShadow; mm.receiveShadow = true;
+    if (list[0].userData.nocab) mm.userData.nocab = true; mm.castShadow = list[0].castShadow; mm.receiveShadow = true;
     for (const m of list) parent.remove(m);
     parent.add(mm);
   }

@@ -1,7 +1,7 @@
 /* Og'ir texnika uchun umumiy qismlar: bo'g'inli gusenitsa, protektorli karyer shinasi, qiya oynali kabina, shlanglar, panjaralar */
 import { THREE, clamp, MAT, box, rbox, cyl, mesh, sideProfile } from './core.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { IM } from './cockpit.js';
+import { IM, cutParts } from './cockpit.js';
 import { KIT } from './kit.js';
 import { terrainH } from './world.js';
 
@@ -151,7 +151,7 @@ export function shellCab(t, { x0, x1, side, windows, front, rear, body = MAT.yel
   const zs = side.map(p => p[0]), y0 = Math.min(...side.map(p => p[1])), z0 = Math.min(...zs), z1 = Math.max(...zs);
   box(t, [W, 0.05, z1 - z0 - 0.06], [cx, y0 + 0.025, (z0 + z1) / 2], IM.floor, false);
   const slab = (a, b, w, d, mat, cast) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), m = box(t, [w, L, d], [cx, (a[1] + b[1]) / 2, (a[0] + b[0]) / 2], mat, cast); m.rotation.x = Math.atan2(b[0] - a[0], b[1] - a[1]); return m; };
-  for (let i = 0; i < front.length - 1; i++) { slab(front[i], front[i + 1], W - 0.1, 0.012, MAT.cabGlass, false); box(t, [W, 0.05, 0.05], [cx, front[i + 1][1], front[i + 1][0]], frame, false); }
+  for (let i = 0; i < front.length - 1; i++) { slab(front[i], front[i + 1], W - 0.1, 0.012, MAT.cabGlass, false); const bar = box(t, [W, 0.05, 0.05], [cx, front[i + 1][1], front[i + 1][0]], frame, false); if (i < front.length - 2) bar.userData.cut = true; }   // o'rtadagi ko'ndalang to'sin ko'rinishni to'sardi: oyna yaxlit
   box(t, [W, 0.06, 0.06], [cx, front[0][1], front[0][0]], frame, false);
   const [rz, ry0, ry1, sill] = rear;
   box(t, [W, sill - ry0, 0.05], [cx, (ry0 + sill) / 2, rz], body); box(t, [W - 0.1, ry1 - sill, 0.012], [cx, (ry1 + sill) / 2, rz], MAT.cabGlass, false);

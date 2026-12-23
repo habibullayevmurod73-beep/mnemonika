@@ -42,6 +42,10 @@ const D = [];
     boulders: (x, z, r) => { const w = abs(pd(rz, x, z)); return w < 13 && w > 5 ? 0.9 : r() < 0.05 && abs(pd(rd, x, z)) > 7 ? 1 : 0; }, nB: 230, reed: (x, z) => { const w = abs(pd(rz, x, z)); return w > 8.6 && w < 10.6 && fbm(x * 0.07, z * 0.07) > 0.52; }, nR: 90,
     heaps: [[33, rd(33) - 7, 5.2, 2.1, 0], [27, rd(27) - 13, 4, 1.6, 0]],
     veh: [[3, -24, rd(-24) + 1, 1.25], [6, 22, rd(22) - 9, 1.9], [1, 40, rd(40) - 12, -2.2], [0, 6, rd(6), -1.4]], park: [-86, -2 + rd(-86) - 22, 0.3],
+    goals: [
+      { t: 'clear', x: 33, z: rd(33) - 7, r: 5.6, ic: '🚜', n: "Uyumni oling", d: "Yo'l bo'yidagi tuproq uyumini doiradan chiqaring — buldozer bilan suring yoki Kamazga ortib keting.", pay: 25000, par: [300, 600] },
+      { t: 'fill', x: 2, z: rd(2) - 10, r: 5.5, v: 9, ic: '🚛', n: "O'tloqqa tuproq keltiring", d: "Doira ichiga 9 m³ tuproq to'king: ekskavator bilan Kamazga ortib, shu yerga ag'daring.", pay: 35000, par: [420, 800] },
+      { t: 'dig', x: 52, z: rd(52) - 9, r: 6, v: 22, ic: '🏗️', n: "Hovuz uchun chuqur", d: "Doira ichidan 22 m³ tuproq qazib oling va uni tashqariga chiqaring.", pay: 45000, par: [480, 900] }],
     shots: [[22, rd(22) - 8, 1.4, 0.75, 21, 8], [0, 10, 0, 1.9, 58, 17], [40, 34, 0, 2.6, 44, 9]], hero: [-74, 13, 8, -14, -3, 6, 58] });
 }
 /* ======================= 2. Tog' yo'li ======================= */
@@ -67,6 +71,10 @@ const D = [];
     boulders: (x, z, r) => { const q0 = pd(rd, x, z), w = abs(pd(rz, x, z)); return w < 8 ? 1.15 : q0 < 0 && -q0 > wid(x) - 1.6 && -q0 < wid(x) + 0.6 ? 0.55 : r() < 0.05 && (q0 > 7 || -q0 > wid(x) + 2) ? 1 : 0; }, nB: 420,
     rail: { f: rd, off: 4.9, x0: -150, x1: 150 }, heaps: [[-46, rd(-46) - 13, 4.2, 1.7, 4], [50, rd(50) - 12, 4, 1.5, 4]],
     veh: [[3, -34, rd(-34) - 1, atan2(1, (rd(-33) - rd(-35)) / 2)], [0, 4, rd(4) - 1.6, atan2(1, (rd(5) - rd(3)) / 2)], [1, 46, rd(46) - 8, 2.4], [9, -78, rd(-78) - 1, atan2(1, (rd(-77) - rd(-79)) / 2)]], park: null, parkLine: { f: rd, x0: 88, off: -9, dx: 8.5 },
+    goals: [
+      { t: 'clear', x: -46, z: rd(-46) - 13, r: 4.8, k: 0.55, ic: '⛰️', n: "Ko'chkini tozalang", d: "Tog'dan tushgan shag'al uyumini doiradan chiqaring. Jar yoqasida ehtiyot bo'ling!", pay: 30000, par: [260, 520] },
+      { t: 'clear', x: 50, z: rd(50) - 12, r: 4.8, k: 0.55, ic: '🚜', n: "Ikkinchi uyum", d: "Yo'l kengaygan joydagi shag'alni ham oling.", pay: 30000, par: [260, 520] },
+      { t: 'fill', x: 24, z: rd(24), r: 4.8, v: 7, ic: '🚛', n: "Yo'lni mustahkamlang", d: "Doira ichiga 7 m³ shag'al olib kelib to'king.", pay: 45000, par: [420, 800] }],
     shots: [[4, rd(4), 1.75, 2.4, 26, 8], [-20, rd(-20) + 14, 0, 2.2, 60, 14], [48, rd(48) + 20, 0, 1.1, 50, -2]], hero: [-62, 28.5, rd(-62) + 17, -8, -5, rd(-8) + 7, 58] });
 }
 /* ======================= 3. Pog'onali karyer ======================= */
@@ -90,6 +98,10 @@ const D = [];
     boulders: (x, z, r) => { const q = rad(x, z); return q > 86 && q < 100 ? 0.7 : q < 80 && r() < 0.12 ? 0.5 : 0; }, nB: 240,
     ring: { rad, r: 86.5, E, gap: a => abs(wrap(a - PI)) < 0.09 }, heaps: [[-10, -9, 6, 2.6, 0], [-2, 17, 5, 2.4, 1], [17, -8, 5.4, 2.4, 2], [40, -36, 5, 2, 0], [-52, 22, 5.2, 2.2, 1], [-30, 44, 5, 2, 0], [63, 24, 5, 2, 2]],
     veh: [[1, -1, -2, -2.2], [9, -8, 3, 1.2], [10, 20, 13, 0.5], [6, 6, -16, 0.6], [3, 40, -16, 2.4], [12, -13, -14, 0.8]], park: [-112, 24, 0], parkL: 0,
+    goals: [
+      { t: 'clear', x: -10, z: -9, r: 6.4, ic: '🏗️', n: "Tub maydonini bo'shating", d: "Karyer tubidagi tuproq uyumini doiradan chiqaring yoki samosvalga ortib keting.", pay: 35000, par: [360, 720] },
+      { t: 'dig', x: -4, z: 9, r: 7, v: 45, ic: '⛏️', n: "Kon qazish", d: "Doira ichidan 45 m³ qazing. Ulkan ekskavator bilan tezroq bo'ladi.", pay: 50000, par: [420, 840] },
+      { t: 'fill', x: -94, z: 4 * sin(-94 * 0.02), r: 6, v: 15, ic: '🚛', n: "Yuqoriga olib chiqing", d: "Pandusdan chiqib, tepadagi maydonga 15 m³ yuk keltiring.", pay: 80000, par: [720, 1300] }],
     shots: [[-1, -2, -2.2, 0.8, 24, 8], [0, 0, 0, 2.3, 92, 40], [20, 13, 0.5, 1.2, 30, 8]], hero: [-66, 27, 62, 6, -14, -4, 58] });
 }
 /* ======================= 4. Daryo va yog'och ko'prik ======================= */
@@ -111,6 +123,10 @@ function riverPlace(o) {
     boulders: (x, z, r) => { const w = abs(pd(rz, x, z)); return abs(x - 4) < 5 ? 0 : w > 7 && w < 15 ? 1.35 : w < 7 && r() < 0.2 ? 1.1 : 0; }, nB: 380, round: 1, pebble: (x, z) => abs(pd(rz, x, z)) < 15, reed: (x, z) => { const w = abs(pd(rz, x, z)); return w > 10.6 && w < 12.8 && fbm(x * 0.08, z * 0.08) > 0.46 && abs(x - 4) > 7; }, nR: 260,
     logs: [[24, rz(24) - 24, 1.45, 9], [-18, rz(-18) + 25, 1.7, 6]], heaps: [[-38, rz(-38) - 20, 5.4, 2.3, 0], [-30, rz(-30) - 28, 5, 2.2, 2]],
     veh: [[6, -26, rz(-26) - 16, -2.0], [0, -14, rz(-14) - 23, 1.3], [1, -44, rz(-44) - 13, 2.6], [3, 14, rz(14) - 32, 0.6]], park: [-74, rz(-74) - 42, 0.2],
+    goals: [
+      { t: 'clear', x: -38, z: rz(-38) - 20, r: 6, ic: '🚜', n: "Qirg'oq maydonini oching", d: "Tuproq uyumini doiradan chiqaring — yuklagich bilan qulay.", pay: 30000, par: [340, 680] },
+      { t: 'fill', x: 4, z: rz(4) + 32, r: 5, v: 7, ic: '🌉', n: "Ko'prikdan olib o'ting", d: "Kamazga tuproq ortib, yog'och ko'prikdan o'ting va narigi qirg'oqqa 7 m³ to'king.", pay: 50000, par: [480, 900] },
+      { t: 'dig', x: -26, z: rz(-26) - 22, r: 5, v: 15, ic: '🏗️', n: "Poydevor chuquri", d: "Doira ichidan 15 m³ tuproq qazib oling.", pay: 40000, par: [360, 720] }],
     shots: [[4, rz(4), 0, 2.2, 40, 10], [-26, rz(-26) - 16, -2.0, 0.8, 22, 7], [30, rz(30), 0, 2.0, 36, 5]], hero: [-17, 4.6, rz(-17) + 13, 10, -0.6, rz(10) - 6, 56] });
 }
 /* ======================= 5. O'rmon ======================= */
@@ -126,6 +142,10 @@ function riverPlace(o) {
     boulders: (x, z, r) => abs(pd(rd, x, z)) > 6 && cl(x, z) > 23 && r() < 0.3 ? 1.1 : 0, nB: 170, moss: 1, stumps: (x, z) => cl(x, z) < 30 && abs(pd(rd, x, z)) > 5.5, nS: 34, fallen: 26, sticks: 1,
     logs: [[-7, -13, 1.55, 14], [-24, -20, 0.5, 8], [23, -19, 1.2, 8]], heaps: [],
     veh: [[5, -4, -6, -2.9], [4, -20, 5 + 8 * sin(-0.52), 1.45], [3, 18, -8, 0.7], [1, 30, 3, -1.0]], park: null, parkLine: { f: rd, x0: 72, off: -7.5, dx: 9 },
+    goals: [
+      { t: 'load', v: 6, x: -4, z: -4, r: 30, ic: '🪵', n: "6 ta xoda orting", d: "Yog'och yuklagich bilan xodalarni lesovozga orting. Lesovozni yaqinroq keltiring.", pay: 35000, par: [360, 720] },
+      { t: 'arrive', v: 6, x: 58, z: rd(58), r: 7, ic: '🚚', n: "Yog'ochni olib chiqing", d: "Kamida 6 ta xoda ortilgan lesovozni o'rmon yo'lidan belgilangan joyga eltib to'xtating.", pay: 45000, par: [240, 480] },
+      { t: 'dig', x: 16, z: -14, r: 5, v: 14, ic: '🏗️', n: "Suv yig'gich", d: "Loy bosmasligi uchun doira ichidan 14 m³ tuproq qazib oling.", pay: 40000, par: [360, 720] }],
     shots: [[-4, -6, -2.9, 0.7, 22, 7], [0, -8, 0, 2.6, 40, 9], [18, -8, 0.7, 1.0, 20, 5]], hero: [-31, 5.2, -4, 8, 0.6, -5, 60] });
 }
 /* ======================= 6. Qish ======================= */
@@ -139,6 +159,10 @@ function riverPlace(o) {
     tree(x, z, h, s, r) { if (s > 0.75 || abs(pd(rd, x, z)) < 9.5 || abs(pd(rz, x, z)) < 14) return 0; const f = fbm(x * 0.026 + 4, z * 0.026); return r() < (abs(z) > 44 ? smooth(0.34, 0.52, f) * 0.95 : smooth(0.52, 0.64, f) * 0.7) ? 'pine' : 0; }, tS: [1.0, 1.9], nT: 900,
     bush: (x, z) => abs(pd(rz, x, z)) > 11 && abs(pd(rd, x, z)) > 7 && abs(z) < 70, nBu: 0.7, boulders: (x, z, r) => { const w = abs(pd(rz, x, z)); return w < 14 && w > 6.5 ? 1.05 : r() < 0.05 && abs(pd(rd, x, z)) > 8 ? 1.1 : 0; }, nB: 240, icicles: 1,
     rail: { f: rd, off: 5.6, x0: 38, x1: 92, stone: 0 }, heaps: [], veh: [[3, 20, rd(20), 1.5], [6, -2, rd(-2) + 1, 1.45], [0, -24, rd(-24), 1.5]], park: null, parkLine: { f: rd, x0: -44, off: -7.5, dx: -9 },
+    goals: [
+      { t: 'snow', f: rd, x0: 27, x1: 58, w: 2.8, ic: '❄️', n: "Yo'lni qordan oching", d: "Buldozer bilan sariq chiziqlar orasidagi qorni chetga suring. Q/E bilan otvalni burib yursangiz, qor o'zi chetga chiqadi.", pay: 30000, par: [180, 360] },
+      { t: 'snow', f: rd, x0: 60, x1: 100, w: 2.8, ic: '🌨️', n: "Uzoq burilish", d: "Yo'lning keyingi qismini ham tozalang.", pay: 40000, par: [240, 480] },
+      { t: 'snow', f: x => rd(x) - 8, x0: -48, x1: -26, w: 4.5, ic: '🅿️', n: "To'xtash joyi", d: "Texnika turadigan maydonni qordan tozalang.", pay: 40000, par: [260, 520] }],
     shots: [[20, rd(20), 1.5, 0.7, 21, 7], [0, 12, 0, 2.2, 50, 14], [30, 30, 0, 2.7, 40, 7]], hero: [-4, 5.6, rd(-4) + 15, 30, 0.2, rd(30) - 2, 54] });
 }
 /* ======================= 7. Cho'l ======================= */
@@ -153,6 +177,10 @@ function riverPlace(o) {
     tree: () => 0, tS: [1, 1], nT: 0, bush: (x, z) => pit(x, z) > 38 && abs(pd(rd, x, z)) > 6 && mesa(x, z) < 6, nBu: 0.9, dryBush: 1, desert: (x, z) => pit(x, z) > 39 && abs(pd(rd, x, z)) > 8 && mesa(x, z) < 3,
     boulders: (x, z, r) => { const m = mesa(x, z); return m > 0.4 && m < 7 ? 1.5 : r() < 0.06 && pit(x, z) > 38 && abs(pd(rd, x, z)) > 7 ? 1 : 0; }, nB: 420, far: 'desert',
     heaps: [[-22, -20, 6.4, 2.9, 1], [2, -33, 5.6, 2.5, 1], [-6, -4, 5, 2.2, 2], [44, 6, 5, 2, 1]], veh: [[6, -13, -17, -1.5], [10, -6, -24, 0.2], [1, 6, -8, 2.2], [9, 30, -16, 1.57], [3, -40, -14, 1.2]], park: [92, 0, 0],
+    goals: [
+      { t: 'dig', x: 4, z: -18, r: 7, v: 40, ic: '⛏️', n: "Qum qazing", d: "Karer tubidagi doiradan 40 m³ qum qazib oling.", pay: 45000, par: [420, 840] },
+      { t: 'clear', x: 44, z: 6, r: 5.6, ic: '🚜', n: "Tepadagi uyum", d: "Pandus yonidagi qum uyumini doiradan chiqaring.", pay: 30000, par: [320, 640] },
+      { t: 'fill', x: 70, z: rd(70), r: 6, v: 15, ic: '🚛', n: "Yo'lga qum tashing", d: "Karerdan chiqib, yo'l ustiga 15 m³ qum keltiring.", pay: 70000, par: [660, 1200] }],
     shots: [[-13, -17, -1.5, 0.8, 24, 8], [0, -10, 0, 0.5, 66, 22], [-6, -24, 0.2, 2.2, 28, 7]], hero: [34, 9.5, 14, -14, -4, -26, 56] });
 }
 /* ======================= 8. Kuz ======================= */
@@ -166,6 +194,10 @@ function riverPlace(o) {
     bush: (x, z) => abs(pd(rz, x, z)) > 9 && abs(x - K.rx(z)) > 6 && wk(x, z) > 16, bushC: r => [0.03 + r() * 0.1, 0.8, 0.5], leaves: 5200, fern: (x, z) => abs(pd(rz, x, z)) > 9 && abs(x - K.rx(z)) > 6 && wk(x, z) > 17, nFe: 320, fernC: [1.6, 0.85, 0.3],
     boulders: (x, z, r) => { const w = abs(pd(rz, x, z)); return abs(x - bx) < 5 ? 0 : w > 4.5 && w < 11 ? 1.35 : w < 5 && r() < 0.35 ? 1.1 : 0; }, nB: 460, pebble: (x, z) => abs(pd(rz, x, z)) < 11, logs: [[24, rz(24) - 27, 1.4, 8]], heaps: [[17, rz(17) - 19, 5, 2.2, 0], [2, rz(2) - 27, 4.6, 1.9, 0]], reed: (x, z) => { const w = abs(pd(rz, x, z)); return w > 8 && w < 9.4 && fbm(x * 0.08, z * 0.08) > 0.56; }, nR: 60,
     veh: [[3, 8, rz(8) - 19, 1.4], [1, -6, rz(-6) - 17, 0.7], [0, 28, rz(28) - 21, -1.5], [9, -22, rz(-22) - 23, 1.5]], park: [-62, rz(-62) - 34, 0.2],
+    goals: [
+      { t: 'clear', x: 17, z: rz(17) - 19, r: 5.6, ic: '🍂', n: "Soy bo'yini tozalang", d: "Tuproq uyumini doiradan chiqaring.", pay: 30000, par: [320, 640] },
+      { t: 'dig', x: -6, z: rz(-6) - 24, r: 5, v: 14, ic: '🏗️', n: "Suv yo'li uchun chuqur", d: "Doira ichidan 14 m³ tuproq qazib oling.", pay: 40000, par: [360, 720] },
+      { t: 'fill', x: 46, z: rz(46) + 28, r: 5, v: 7, ic: '🌉', n: "Ko'prikdan narigi tomonga", d: "Ko'prikdan o'tib, narigi qirg'oqqa 7 m³ tuproq to'king.", pay: 50000, par: [480, 900] }],
     shots: [[8, rz(8) - 19, 1.4, 0.8, 22, 7], [-4, rz(-4), 0, 1.9, 36, 7], [46, rz(46), 0, 2.4, 36, 9]], hero: [-24, 5.6, rz(-24) + 13, 6, 0, rz(6) - 8, 56] });
 }
 /* ======================= 9. Tunnel ======================= */
@@ -181,6 +213,10 @@ function riverPlace(o) {
     bush: (x, z) => hypot(x / 1.25, z - 4) > 42 && abs(x - rx(z)) > 7, flower: (x, z) => hypot(x / 1.25, z - 4) > 46 && fbm(x * 0.06, z * 0.06) > 0.56 && z > 0, nF: 900, flowerC: [0xffffff, 0xffd531],
     boulders: (x, z, r) => { const e = z < 6 && abs(x) > 12 ? 1 : 0; return hypot(x / 1.25, z - 4) < 40 ? (e && r() < 0.5 ? 0.9 : 0) : r() < 0.06 ? 1 : 0; }, nB: 260,
     heaps: [[19, 2, 5.6, 2.5, 4], [-20, 0, 5.2, 2.3, 4], [28, 15, 4.6, 1.9, 2], [-27, 17, 5, 2.1, 0]], veh: [[1, 11, 4, 2.4], [9, 3, 15, 0.1], [3, -13, 9, 2.6], [6, 24, 22, -2.4]], park: [-54, 34, 0.4],
+    goals: [
+      { t: 'clear', x: 19, z: 2, r: 6.2, ic: '🪨', n: "O'ng tomondagi tosh uyumi", d: "Tunnel oldidagi shag'alni doiradan chiqaring yoki samosvalga orting.", pay: 35000, par: [360, 720] },
+      { t: 'clear', x: -20, z: 0, r: 5.8, ic: '🚜', n: "Chap tomondagi tosh uyumi", d: "Ikkinchi uyumni ham oling — yo'l ochilsin.", pay: 35000, par: [360, 720] },
+      { t: 'fill', x: rx(58), z: 58, r: 6, v: 15, ic: '🚛', n: "Toshni olib chiqing", d: "Shag'alni samosvalda yo'l bo'ylab eltib, doira ichiga 15 m³ to'king.", pay: 70000, par: [600, 1100] }],
     shots: [[0, -10, 0, 0.5, 38, 11], [11, 4, 2.4, 0.9, 24, 7], [0, 6, 0, -0.6, 54, 18]], hero: [-17, 7.6, 25, 3, 3.6, -14, 56] });
 }
 /* ======================= 10. Ko'l bo'yi ======================= */
@@ -213,6 +249,10 @@ function riverPlace(o) {
     reed: (x, z) => { const t = x - sh(z); return t > -3 && t < 1 && (z < -14 || z > 34) && fbm(x * 0.05 + 4, z * 0.05) > 0.5; }, nR: 150, drift: (x, z) => { const t = x - sh(z); return t > 0.8 && t < 5; }, stumps: (x, z) => qd(x, z) > 1.4 && x - sh(z) > 8, nS: 10,
     logs: [[8, -38, 0.4, 4]], heaps: [[19, -21, 7.2, 3.4, 2], [47, 21, 4.6, 2.3, 2], [49, 10, 4.8, 2.4, 2], [45, 38, 4.2, 2.1, 2], [27, 41, 4.6, 2.3, 2], [16, 41, 3.6, 1.8, 2]],
     veh: [[1, 19, -11, -1.35], [9, 26, -6, 0.5], [3, 55, -9, 0.75], [12, 33, 13, 1.35], [0, 45, 6, 2.5], [13, 21, -2, -2.2], [6, 20, 53, 2.6]], park: [92, -46, 0.3],
+    goals: [
+      { t: 'dig', x: 27, z: 2, r: 7, v: 60, ic: '🏗️', n: "Ulkan ekskavator ishi", d: "Doira ichidan 60 m³ shag'al qazing: ulkan ekskavatorga 8–9 cho'mich.", pay: 50000, par: [300, 600] },
+      { t: 'fill', x: 38, z: -18, r: 5.5, v: 14, ic: '🚛', n: "Tepaga shag'al keltiring", d: "Samosvalda yuqoridagi maydonga 14 m³ shag'al olib chiqing.", pay: 60000, par: [540, 1000] },
+      { t: 'clear', x: 16, z: 41, r: 4.3, ic: '🏖️', n: "Sohilni tozalang", d: "Suv bo'yidagi kichik uyumni doiradan chiqaring — mini ekskavator uchun ish.", pay: 35000, par: [360, 720] }],
     shots: [[31, 14, 1.9, 1.3, 52, 20], [20, -12, 1.9, 2.7, 26, 7], [32, 20, 0.6, 1.9, 30, 9]], hero: [80, 21, 6, 8, 5, 6, 50], nPeb: 0.16 });
 }
 
