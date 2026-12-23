@@ -34,31 +34,36 @@ function mats() {
         for(int i=0;i<30;i++){ t0=t; t+=dt; dt*=1.2; h=p+r*t; if(h.z>-.1) break; vec4 k=P*vec4(h,1.); vec2 u=k.xy/k.w*.5+.5; if(u.x<0.||u.x>1.||u.y<0.||u.y>1.) break; float e=vp(u).z-h.z; if(e>.02&&e<dt*2.2+.25){ hit=true; break; } }
         if(!hit) return; float a=t0,b=t; vec2 u; for(int i=0;i<6;i++){ float o=(a+b)*.5; h=p+r*o; vec4 k=P*vec4(h,1.); u=k.xy/k.w*.5+.5; if(vp(u).z>h.z) b=o; else a=o; }
         vec2 ed=smoothstep(vec2(0.),vec2(.09),u)*smoothstep(vec2(0.),vec2(.09),1.-u); gl_FragColor=vec4(min(texture2D(tC,u).rgb,vec3(6.)),F*ed.x*ed.y*(1.-smoothstep(300.,460.,-p.z))); }`, { tC: V(null), tD: V(null), iP: V(new THREE.Matrix4()), P: V(new THREE.Matrix4()), V: V(new THREE.Matrix4()), iV: V(new THREE.Matrix4()), tm: V(0), wet: V(0) }),
-    out: S(`varying vec2 vUv; uniform sampler2D tC,tA,tB,tR; uniform float ao,bl,vig,rf,rk;
-      void main(){ vec4 c4=texture2D(tC,vUv); vec3 c=c4.rgb; if(rf>.5){ vec4 r=texture2D(tR,vUv); if(r.a>.002) c=mix(c,r.rgb,min(r.a*(1.-c4.a)*rk,.95)); } if(ao>.5){ float a=texture2D(tA,vUv).r, l=dot(c,vec3(.3,.6,.1)); a=mix(a,1.,smoothstep(.5,2.2,l)*.55); c*=mix(vec3(a),vec3(1.),0.06); } c+=texture2D(tB,vUv).rgb*bl;
-        gl_FragColor=vec4(c,1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        vec3 g=gl_FragColor.rgb; float L=dot(g,vec3(.299,.587,.114)); g=mix(vec3(L),g,1.1); g=mix(g,g*g*(3.-2.*g),.22); g+=vec3(-.008,0.,.012)*(1.-L)+vec3(.012,.004,-.01)*L; vec2 q=vUv-.5; g*=1.-dot(q,q)*vig; g+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.; gl_FragColor.rgb=g; }`, { tC: V(null), tA: V(null), tB: V(null), tR: V(null), rf: V(0), rk: V(STY ? 0.42 : 1.15), ao: V(1), bl: V(0.35), vig: V(0.34) }, { toneMapped: true })
+    out: S(`varying vec2 vUv; uniform sampler2D tC,tA,tB,tR; uniform float ao,bl,vig,rf,rk; uniform vec2 dp;
+      #include <tonemapping_pars_fragment>
+      vec4 tk(vec2 o){ vec4 c=texture2D(tC,vUv+o); c.rgb=min(c.rgb,vec3(60.)); return c/(1.+max(c.r,max(c.g,c.b))); }
+      void main(){ vec4 c4; if(dp.x>0.){ c4=(tk(dp*vec2(-1.,-1.))+tk(dp*vec2(1.,-1.))+tk(dp*vec2(-1.,1.))+tk(dp))*.25; c4/=max(1.-max(c4.r,max(c4.g,c4.b)),.012); c4.a=texture2D(tC,vUv).a; } else c4=texture2D(tC,vUv); vec3 c=c4.rgb; if(rf>.5){ vec4 r=texture2D(tR,vUv); if(r.a>.002) c=mix(c,r.rgb,min(r.a*(1.-c4.a)*rk,.95)); } if(ao>.5){ float a=texture2D(tA,vUv).r, l=dot(c,vec3(.3,.6,.1)); a=mix(a,1.,smoothstep(.5,2.2,l)*.55); c*=mix(vec3(a),vec3(1.),0.06); } c+=texture2D(tB,vUv).rgb*bl;
+        gl_FragColor=sRGBTransferOETF(vec4(ACESFilmicToneMapping(c),1.));
+        vec3 g=gl_FragColor.rgb; float L=dot(g,vec3(.299,.587,.114)); g=mix(vec3(L),g,1.1); g=mix(g,g*g*(3.-2.*g),.12); g+=vec3(-.008,0.,.012)*(1.-L)+vec3(.012,.004,-.01)*L; vec2 q=vUv-.5; g*=1.-dot(q,q)*vig; gl_FragColor.rgb=clamp(g,0.,1.); }`, { tC: V(null), tA: V(null), tB: V(null), tR: V(null), rf: V(0), rk: V(STY ? 0.42 : 1.15), ao: V(1), bl: V(0.35), vig: V(0.2), dp: V(new THREE.Vector2()), toneMappingExposure: V(1) }),
+    // Yakuniy o'tkirlash: qirra va mayda naqsh aniq chiqadi, oq-qora hoshiya hosil bo'lmaydi (kontrastga moslashadi)
+    sharp: S(`varying vec2 vUv; uniform sampler2D tC; uniform vec2 px; uniform float k; void main(){ vec3 e=texture2D(tC,vUv).rgb, b=texture2D(tC,vUv-vec2(0.,px.y)).rgb, d=texture2D(tC,vUv-vec2(px.x,0.)).rgb, f=texture2D(tC,vUv+vec2(px.x,0.)).rgb, h=texture2D(tC,vUv+vec2(0.,px.y)).rgb;
+      vec3 mn=min(e,min(min(b,d),min(f,h))), mx=max(e,max(max(b,d),max(f,h))); vec3 a=sqrt(clamp(min(mn,1.-mx)/max(mx,vec3(1e-3)),0.,1.)), w=-a*k; vec3 g=clamp((e+(b+d+f+h)*w)/(1.+4.*w),0.,1.); g+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.; gl_FragColor=vec4(g,1.); }`, { tC: V(null), px: V(new THREE.Vector2()), k: V(0.16) })
   };
 }
-function build(w, h) {
-  if (R) { R.s.dispose(); R.s.depthTexture.dispose(); R.a.dispose(); R.b.dispose(); R.r.dispose(); for (const m of R.m) m.dispose(); } W = w; H = h; M = M || mats();
-  const dt = new THREE.DepthTexture(w, h, THREE.FloatType); R = { s: rt(w, h, { depthBuffer: true, samples: 4, depthTexture: dt }), a: rt(w / 2, h / 2, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), b: rt(w / 2, h / 2), r: rt(w / 2, h / 2), m: [] }; for (let i = 1; i < 6; i++) R.m.push(rt(w / 2 ** i, h / 2 ** i));
+function build(w, h, cw, ch) {
+  if (R) { R.o.dispose(); R.s.dispose(); R.s.depthTexture.dispose(); R.a.dispose(); R.b.dispose(); R.r.dispose(); for (const m of R.m) m.dispose(); } W = w; H = h; M = M || mats();
+  const dt = new THREE.DepthTexture(w, h, THREE.FloatType); R = { s: rt(w, h, { depthBuffer: true, samples: w * h > 5.5e6 ? 2 : 4, depthTexture: dt }), o: rt(cw, ch, { type: THREE.UnsignedByteType }), a: rt(w / 2, h / 2, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), b: rt(w / 2, h / 2), r: rt(w / 2, h / 2), m: [] }; for (let i = 1; i < 6; i++) R.m.push(rt(w / 2 ** i, h / 2 ** i));
 }
 function pass(m, target, clear = true) { quad.material = m; renderer.setRenderTarget(target); const ac = renderer.autoClear; renderer.autoClear = clear; renderer.render(qs, qc); renderer.autoClear = ac; }
 const _s = new THREE.Vector2();
 export const Post = {
-  can, ssr: true, wet: 0,
-  get on() { return can && (SET.bloom || aoOn()); },
+  can, ssr: true, wet: 0, scale: 1, lite: false, get target() { this.fit(); return R.s; }, get size() { return [W, H]; },
+  get on() { return can; },
+  fit() { renderer.getDrawingBufferSize(_s); const w = Math.round(_s.x * this.scale), h = Math.round(_s.y * this.scale); if (w !== W || h !== H || R.o.width !== _s.x || R.o.height !== _s.y) build(w, h, _s.x, _s.y); },
   render() {
     if (!this.on) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
-    renderer.getDrawingBufferSize(_s); if (_s.x !== W || _s.y !== H) build(_s.x, _s.y); const sa = renderer.shadowMap.autoUpdate;
-    renderer.setRenderTarget(R.s); renderer.render(scene, camera); renderer.shadowMap.autoUpdate = false; const ao = aoOn();
+    this.fit(); const sa = renderer.shadowMap.autoUpdate;
+    if (this.lite) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = (this.odd = !this.odd); }   // yengil rejim: soya har ikkinchi kadrda
+    renderer.setRenderTarget(R.s); renderer.render(scene, camera); renderer.shadowMap.autoUpdate = false; const ao = aoOn() && !this.lite;
     if (ao) { const u = M.ao.uniforms; u.tD.value = R.s.depthTexture; u.iP.value.copy(camera.projectionMatrixInverse); u.P.value.copy(camera.projectionMatrix); u.px.value.set(1 / W, 1 / H); pass(M.ao, R.a); M.blur.uniforms.tA.value = R.a.texture; M.blur.uniforms.px.value.set(2 / W, 2 / H); pass(M.blur, R.b); }
-    const rf = this.ssr && QUALITY === 'ultra'; if (rf) { const u = M.ssr.uniforms; u.tC.value = R.s.texture; u.tD.value = R.s.depthTexture; u.iP.value.copy(camera.projectionMatrixInverse); u.P.value.copy(camera.projectionMatrix); u.V.value.copy(camera.matrixWorldInverse); u.iV.value.copy(camera.matrixWorld); u.tm.value = performance.now() / 1000 % 1000; u.wet.value = uRain.value; pass(M.ssr, R.r); }
+    const rf = this.ssr && QUALITY === 'ultra' && !this.lite; if (rf) { const u = M.ssr.uniforms; u.tC.value = R.s.texture; u.tD.value = R.s.depthTexture; u.iP.value.copy(camera.projectionMatrixInverse); u.P.value.copy(camera.projectionMatrix); u.V.value.copy(camera.matrixWorldInverse); u.iV.value.copy(camera.matrixWorld); u.tm.value = performance.now() / 1000 % 1000; u.wet.value = uRain.value; pass(M.ssr, R.r); }
     if (SET.bloom) { let src = R.s.texture, sw = W, sh = H; R.m.forEach((t, i) => { const u = M.down.uniforms; u.tA.value = src; u.px.value.set(1 / sw, 1 / sh); u.th.value = i ? 0 : 1.15; pass(M.down, t); src = t.texture; sw = t.width; sh = t.height; }); for (let i = R.m.length - 1; i > 0; i--) { const u = M.up.uniforms; u.tA.value = R.m[i].texture; u.px.value.set(1 / R.m[i].width, 1 / R.m[i].height); pass(M.up, R.m[i - 1], false); } }
-    const u = M.out.uniforms; u.tC.value = R.s.texture; u.tA.value = R.b.texture; u.tB.value = R.m[0].texture; u.tR.value = R.r.texture; u.rf.value = rf ? 1 : 0; u.ao.value = ao ? 1 : 0; u.bl.value = SET.bloom ? 0.2 : 0; pass(M.out, null); renderer.shadowMap.autoUpdate = sa;
+    const u = M.out.uniforms; u.tC.value = R.s.texture; u.tA.value = R.b.texture; u.tB.value = R.m[0].texture; u.tR.value = R.r.texture; u.rf.value = rf ? 1 : 0; u.ao.value = ao ? 1 : 0; u.bl.value = SET.bloom ? 0.16 : 0; u.toneMappingExposure.value = renderer.toneMappingExposure; { const q = this.scale > 1.05 ? 0.25 : 0; u.dp.value.set(q / R.o.width, q / R.o.height); } pass(M.out, R.o); const v = M.sharp.uniforms; v.tC.value = R.o.texture; v.px.value.set(1 / R.o.width, 1 / R.o.height); v.k.value = [0, 0.1, 0.16, 0.2][SET.sharp] ?? 0.16; pass(M.sharp, null); renderer.shadowMap.autoUpdate = sa;
   }
 };
 void Q;

@@ -306,7 +306,7 @@ export function makeLandMat(patch = false) {
         precision highp sampler2DArray; uniform sampler2DArray tA,tB; uniform sampler2D tPuddle; uniform float uWet; varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec3 vWP; varying float vSn; uniform float uPB; uniform vec3 uTG,uTD,uTS,uTR,uTM,uStr,uSa,uSb,uSc; uniform sampler2D tFine,tOld; uniform vec4 uFine,uPatch; float gTr=0.; vec2 gFg=vec2(0.); vec3 gFc=vec3(0.);
         float gSn,gPud,gWet,gLoose,gStp,gAo,gRg; vec3 gDn,gCol; float gW; vec3 gNw; bool gX;
         // takrorsiz namuna: joyga qarab ikki xil siljitilgan nusxa aralashadi
-        void smp(vec2 uv,float l,out vec4 a,out vec4 b){ float k=texture2D(tPuddle,uv*0.071).r*8.; float i=floor(k), f=fract(k); vec2 dx=dFdx(uv), dy=dFdy(uv); vec2 o1=sin(vec2(3.,7.)*i), o2=sin(vec2(3.,7.)*(i+1.));
+        void smp(vec2 uv,float l,out vec4 a,out vec4 b){ float k=texture2D(tPuddle,uv*0.071).r*8.; float i=floor(k), f=fract(k); vec2 dx=dFdx(uv)*.65, dy=dFdy(uv)*.65; vec2 o1=sin(vec2(3.,7.)*i), o2=sin(vec2(3.,7.)*(i+1.));
           vec4 a1=textureGrad(tA,vec3(uv+o1,l),dx,dy), a2=textureGrad(tA,vec3(uv+o2,l),dx,dy); float t=smoothstep(.25,.75,f+(a2.a-a1.a)*.35); a=mix(a1,a2,t); b=t<.02?textureGrad(tB,vec3(uv+o1,l),dx,dy):t>.98?textureGrad(tB,vec3(uv+o2,l),dx,dy):mix(textureGrad(tB,vec3(uv+o1,l),dx,dy),textureGrad(tB,vec3(uv+o2,l),dx,dy),t); }
         void lay(float l,float w,float m,vec3 tint,float nk){ if(w<.012) return; vec4 a,b; vec3 d; vec2 u=vWP.xz/m;
           if(gStp<.98){ smp(u,l,a,b); vec2 n=b.xy*2.-1.; d=vec3(n.x,0.,-n.y); } else { a=b=vec4(0.); d=vec3(0.); }
@@ -339,12 +339,12 @@ ${patch ? '' : 'if(vWP.x>uPatch.x&&vWP.x<uPatch.z&&vWP.z>uPatch.y&&vWP.z<uPatch.
         ${STY ? `{ // rasm uslubi: iliq bo'yoq ranglar, qirrali yuzalar
           float g0=vA.w, d0=vA.x; vec3 pl=vec3(.170,.205,.040)*uTG*mix(.82,1.22,smoothstep(.3,.7,big*.6+mid*.4))*wG + (d0*vec3(.475,.300,.158)*uTD + vA.y*vec3(.300,.158,.070)*uTM + (vA.z+wX*.6)*vec3(.330,.285,.235)*uTR + g0*vec3(.385,.325,.275) + vB.x*vec3(.170,.120,.055) + vB.y*vec3(.660,.410,.190)*uTS + wT*vec3(.300,.165,.080)*uTD + wY*vec3(.480,.250,.115)*uTD + wX*.4*vec3(.30,.19,.12))*o1;
           pl/=max(wG+(d0+vA.y+vA.z+g0+vB.x+vB.y+wT+wY+wX)*o1,1e-3); float st=smoothstep(.93,.80,gNw.y)*(1.-wG*.8); pl=mix(pl,mix(pl,vec3(.480,.262,.128)*uTD,.75),st*(1.-clamp((vA.z+g0*2.+vB.y)*o1,0.,1.)));
-          float lr=clamp(dot(col,vec3(.3,.59,.11))/(dot(pl,vec3(.3,.59,.11))+.01),.35,1.9); lr=mix(1.,lr/(.55+.45*lr),.55+.4*clamp(g0,0.,1.)); lr=mix(lr,lr*lr,.5*clamp(g0,0.,1.));
-          if(g0>.1){ vec2 q=vWP.xz*6.2+vWP.y*vec2(3.1,-2.7), ci=floor(q), cf=fract(q); float bd=9., b2=9., id=0.; for(int a=-1;a<=1;a++) for(int b=-1;b<=1;b++){ vec2 g=vec2(float(a),float(b)), k=ci+g, j=fract(sin(vec2(dot(k,vec2(127.1,311.7)),dot(k,vec2(269.5,183.3))))*43758.5453); float d=dot(g+j-cf,g+j-cf); if(d<bd){ b2=bd; bd=d; id=j.x; } else if(d<b2) b2=d; } float fdq=1.-smoothstep(18.,75.,length(vViewPosition)); lr*=mix(1.,(.70+.60*id)*mix(.82,1.,smoothstep(.0,.2,b2-bd)),g0*fdq); }
+          float lr=clamp(dot(col,vec3(.3,.59,.11))/(dot(pl,vec3(.3,.59,.11))+.01),.35,1.9); float nr=1.-smoothstep(10.,70.,length(vViewPosition)); lr=mix(1.,lr/(.55+.45*lr),.55+.4*clamp(max(g0,nr*(1.-wG*.6)),0.,1.)); lr=mix(lr,pow(lr,1.45),nr*(1.-g0)*(1.-wG*.5)); lr=mix(lr,lr*lr,.5*clamp(g0,0.,1.));
+          if(g0>.1){ vec2 q=vWP.xz*6.2+vWP.y*vec2(3.1,-2.7), ci=floor(q), cf=fract(q); float bd=9., b2=9., id=0.; for(int a=-1;a<=1;a++) for(int b=-1;b<=1;b++){ vec2 g=vec2(float(a),float(b)), k=ci+g, j=fract(sin(vec2(dot(k,vec2(127.1,311.7)),dot(k,vec2(269.5,183.3))))*43758.5453); float d=dot(g+j-cf,g+j-cf); if(d<bd){ b2=bd; bd=d; id=j.x; } else if(d<b2) b2=d; } float fdq=1.-smoothstep(18.,75.,length(vViewPosition)); lr*=mix(1.,(.90+.20*id)*mix(.93,1.,smoothstep(.0,.2,b2-bd)),g0*fdq); }
           // qirralar: yassi joyda uchburchak dog'lar, tik joyda yaxlit qirrali yuzlar
-          vec2 g2=mat2(.94,.34,-.34,.94)*xz/2.3; vec2 gi=floor(g2), gf=fract(g2); float tri=step(1.,gf.x+gf.y), h0=fract(sin(dot(gi+tri*.5,vec2(127.1,311.7)))*43758.5453); float fc=(h0-.5)*.10*(1.-st);
+          vec2 g2=mat2(.94,.34,-.34,.94)*xz/2.3; vec2 gi=floor(g2), gf=fract(g2); float tri=step(1.,gf.x+gf.y), h0=fract(sin(dot(gi+tri*.5,vec2(127.1,311.7)))*43758.5453); float fc=(h0-.5)*.03*(1.-st);
           if(st>.01){ vec3 q=vWP/vec3(2.3,4.2,2.3), ci=floor(q), cf=fract(q); float bd=9.; vec3 id=vec3(0.); for(int a=-1;a<=1;a++) for(int b=-1;b<=1;b++) for(int c=-1;c<=1;c++){ vec3 g=vec3(float(a),float(b),float(c)), k=ci+g, j=fract(sin(vec3(dot(k,vec3(127.1,311.7,74.7)),dot(k,vec3(269.5,183.3,246.1)),dot(k,vec3(113.5,271.9,124.6))))*43758.5453); float d=dot(g+j-cf,g+j-cf); if(d<bd){ bd=d; id=j; } } gFc=(id-.5)*vec3(.95,.3,.95)*st*(1.-.8*clamp(g0,0.,1.)); fc+=(id.x-.5)*.12*st; }
-          col=pl*lr*(1.+fc); gDn*=mix(1.,.55,max(st,wG)); gRg=mix(gRg,.93,.6); gAo=mix(gAo,1.,.45); }` : ''}
+          col=pl*lr*(1.+fc); gDn*=mix(1.+.35*nr,.55+.3*nr,max(st,wG)); gRg=mix(gRg,.93,.6); gAo=mix(gAo,1.,.45); }` : ''}
         // eski izlar (yer tekis bosilgan joylarda), dog'lar va doimiy ko'lmaklar
         float yd=clamp(dr*1.2+gv,0.,1.)*(1.-wG)*smoothstep(.97,.995,gNw.y), pc=0.;
         if(yd>.02){ float m1=smoothstep(.40,.55,far*.6+big*.4), m2=smoothstep(.40,.55,1.-far*.6-big*.35); vec4 t1=texture2D(tOld,xz/41.), t2=texture2D(tOld,vec2(xz.y,-xz.x)/57.+.31); float a=m1*yd, b=m2*yd;
@@ -366,7 +366,7 @@ ${patch ? '' : 'if(vWP.x>uPatch.x&&vWP.x<uPatch.z&&vWP.z>uPatch.y&&vWP.z<uPatch.
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.a=1.-max(gPud,gWet*.22*(1.-gLoose));')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float o=mix(gAo,1.,gPud); reflectedLight.indirectDiffuse*=o; reflectedLight.indirectSpecular*=o; reflectedLight.directDiffuse*=mix(1.,o,.5); }');
   };
-  m.userData.noSnow = true; m.customProgramCacheKey = () => 'land48' + (STY ? 's' : '') + (patch ? 'p' : ''); return m;
+  m.userData.noSnow = true; m.customProgramCacheKey = () => 'land49' + (STY ? 's' : '') + (patch ? 'p' : ''); return m;
 }
 
 /* ---------------- Ko'rinish: LOD bo'laklar ---------------- */

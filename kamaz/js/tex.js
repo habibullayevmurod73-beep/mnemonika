@@ -18,10 +18,10 @@ export async function loadTextures(size, aniso) {
   for (const n of [...LAYERS, ...SURF]) for (const s of n === 'wear' ? ['c', 'n'] : ['c', 'n', 'm']) jobs.push(img(n + '_' + s, size).then(i => { I[n + '_' + s] = i; }));
   for (const n of LEAF) for (const s of ['c', 'n']) jobs.push(img(n + '_' + s, Math.max(512, size), s === 'c').then(i => { I[n + '_' + s] = i; }));
   for (const n of ['sky_day', 'sky_over', 'sky_set', 'sky_night']) jobs.push(img(n, 4096).then(i => { I[n] = i; }));
-  await Promise.all(jobs);
+  { let d = 0; const P = window.__prog || (() => {}); for (const j of jobs) j.then(() => P(4 + 50 * ++d / jobs.length)); } await Promise.all(jobs);
   const N = size, px = N * N * 4, A = new Uint8Array(px * LAYERS.length), B = new Uint8Array(px * LAYERS.length), cv = document.createElement('canvas'); cv.width = cv.height = N; const c = cv.getContext('2d', { willReadFrequently: true });
   const get = i => { c.drawImage(i, 0, 0, N, N); return c.getImageData(0, 0, N, N).data; };
-  LAYERS.forEach((n, k) => { const a = get(I[n + '_c']), b = get(I[n + '_n']), m = get(I[n + '_m']), o = px * k; for (let i = 0; i < px; i += 4) { A[o + i] = a[i]; A[o + i + 1] = a[i + 1]; A[o + i + 2] = a[i + 2]; A[o + i + 3] = m[i]; B[o + i] = b[i]; B[o + i + 1] = b[i + 1]; B[o + i + 2] = m[i + 1]; B[o + i + 3] = m[i + 2]; } });
+  for (let k = 0; k < LAYERS.length; k++) { const n = LAYERS[k]; await new Promise(r => setTimeout(r)); window.__prog?.(54 + 10 * k / LAYERS.length); const a = get(I[n + '_c']), b = get(I[n + '_n']), m = get(I[n + '_m']), o = px * k; for (let i = 0; i < px; i += 4) { A[o + i] = a[i]; A[o + i + 1] = a[i + 1]; A[o + i + 2] = a[i + 2]; A[o + i + 3] = m[i]; B[o + i] = b[i]; B[o + i + 1] = b[i + 1]; B[o + i + 2] = m[i + 1]; B[o + i + 3] = m[i + 2]; } }
   const arr = (d, s) => { const t = new THREE.DataArrayTexture(d, N, N, LAYERS.length); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; if (s) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = AN; t.needsUpdate = true; return t; };
   TX.layA = arr(A, true); TX.layB = arr(B, false);
   for (const k in I) TX[k] = tex(I[k], k.endsWith('_c') && k !== 'wear_c');
@@ -39,7 +39,7 @@ const VBODY = `
     vec3 sc=vec3(length(mm[0].xyz),length(mm[1].xyz),length(mm[2].xyz)); vP3=position*sc; vN3=normal/max(sc,vec3(1e-4)); vM3=mat3(viewMatrix)*mat3(mm[0].xyz/sc.x,mm[1].xyz/sc.y,mm[2].xyz/sc.z); }`;
 const PARS = `uniform sampler2D sC,sN; uniform float uRain; varying vec3 vP3; varying vec3 vN3; varying mat3 vM3; vec3 gDl; float gR3; float gAo; float gCoat;
   vec3 wt3(vec3 n){ n=pow(abs(n),vec3(5.)); return n/(n.x+n.y+n.z+1e-5); }
-  vec3 tri3(sampler2D t,vec3 p,vec3 w){ return texture2D(t,p.zy).rgb*w.x+texture2D(t,p.xz).rgb*w.y+texture2D(t,p.xy).rgb*w.z; }
+  vec3 tri3(sampler2D t,vec3 p,vec3 w){ return texture2D(t,p.zy,-.6).rgb*w.x+texture2D(t,p.xz,-.6).rgb*w.y+texture2D(t,p.xy,-.6).rgb*w.z; }
   vec3 triN(vec3 p,vec3 w){ vec2 a=texture2D(sN,p.zy).xy*2.-1., b=texture2D(sN,p.xz).xy*2.-1., c=texture2D(sN,p.xy).xy*2.-1.; return vec3(0.,-a.y,a.x)*w.x+vec3(b.x,0.,-b.y)*w.y+vec3(c.x,-c.y,0.)*w.z; }`;
 /** o: set — tekstura nomi; m — bitta takror necha metr; k — relyef kuchi; mode: tri | clad (profnastil) | paint; g — rang ko'paytmasi; wet — yomg'irda ho'l bo'lishi */
 export function surf(mat, o) {

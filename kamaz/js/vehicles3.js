@@ -1,4 +1,5 @@
 /* Yangi texnika: Frontal yuklagich (sharnirli rama, katta cho'mich), Traktor (dala, tortish), Avtopogruzchik (vilkali yuklagich) */
+import { BucketSoil } from './soil.js';
 import { stickLever, CK } from './cabin.js';
 import { THREE, MAT, clamp, lerp, box, rbox, cyl, mesh, sideProfile, makeWheel, Hyd } from './core.js';
 import { terrainH, baseH, SandField } from './world.js';
@@ -142,13 +143,7 @@ export class WheelLoader extends Vehicle {
     rbox(bk, [W, 0.08, 0.1], [0, 1.13, 0.3], Y, 0.02);
     box(bk, [W + 0.1, 0.05, 0.22], [0, -0.37, 1.5], MAT.steel);
     for (let k = 0; k < 8; k++) mesh(bk, sideProfile([[1.38, -0.3], [1.55, -0.3], [1.86, -0.39], [1.86, -0.42], [1.4, -0.42]], 0.13, 0.01), k % 7 ? MAT.steelDark : Y, [-W / 2 + 0.07 + k * (W - 0.14) / 7, 0, 0]);
-    // cho'michdagi qum: o'rtasi do'ng, chetlari silliq tushadigan uyum (to'rtburchak emas)
-    const hg = new THREE.PlaneGeometry(W - 0.14, 1.2, 60, 26); hg.rotateX(-Math.PI / 2);
-    { const p = hg.attributes.position; for (let i = 0; i < p.count; i++) { const u = p.getX(i) / ((W - 0.14) / 2), v = p.getZ(i) / 0.6;
-      const ex = 1 - Math.pow(Math.abs(u), 5), ez = 1 - Math.pow(Math.abs(v), 2.2), back = 0.75 + 0.25 * (-v);
-      const nz = 0.06 * Math.sin(u * 7.3 + v * 3.1) + 0.04 * Math.sin(u * 13.7 - v * 5.9) + 0.025 * Math.sin(u * 31 + v * 17) + 0.018 * Math.sin(u * 57 - v * 29);
-      p.setY(i, Math.max(0, ex * ez * back + nz * ex * ez)); } hg.computeVertexNormals(); }
-    this.content = mesh(bk, withClods(hg, 170, 5), MAT.sand, [0, -0.3, 0.88]); this.content.visible = false; this.content.userData.keep = true;
+    this.soil = new BucketSoil(bk, { up: 1, W: W - 0.12, z0: 0.3, z1: 1.5, back: 1.05, lip: -0.33, floor: inn.map(([z, y]) => [z, y]).reverse(), edge: [[0.25, 1.12], [0.6, 1.02], [1.4, -0.22], [1.5, -0.36]], nx: 92, nz: 44, clods: 330, mat: MAT.sand });
     freeze(bk);
     this.tip = anchor(bk, [0, -0.3, 1.3]);
     this.hyds = [
@@ -200,8 +195,7 @@ export class WheelLoader extends Vehicle {
   }
   updateVisual() {
     for (const h of this.hyds) h.update(); runWipers(this.wipers, this.wst, this._dt || 1 / 60, 2.2);
-    this.content.visible = this.load > 0.03;
-    const k = this.load / this.cap; this.content.scale.set(0.9 + 0.1 * k, 0.15 + 1.05 * k, 0.75 + 0.25 * k); this.content.position.y = -0.34 + 0.24 * k;
+    this.soil.update(this.load / this.cap);
   }
 }
 

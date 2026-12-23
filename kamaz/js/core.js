@@ -31,7 +31,7 @@ export const Q = {
 
 /* ---------------- Renderer ---------------- */
 export const canvas = $('c');
-export const renderer = new THREE.WebGLRenderer({ canvas, antialias: QUALITY !== 'low', powerPreference: 'high-performance' });
+export const renderer = new THREE.WebGLRenderer({ canvas, antialias: QUALITY === 'mid' || QUALITY !== 'low' && isTouch, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Q.pr);
 renderer.setSize(innerWidth, innerHeight, false); // CSS o'lchamni o'zi boshqaradi (100%)
 renderer.shadowMap.enabled = true;
@@ -163,13 +163,13 @@ export const MAT = {
   yellow: P({ color: 0xf5b204, roughness: 0.38, metalness: 0.15, clearcoat: 0.55, clearcoatRoughness: 0.25, map: T.grime }),
   yellowDark: Sd({ color: 0xb98400, roughness: 0.5, metalness: 0.3, map: T.grime }),
   white: P({ color: 0xe6e8ea, roughness: 0.35, metalness: 0.1, clearcoat: 0.5, map: T.grime }),
-  plastic: Sd({ color: 0x1b1c1e, roughness: 0.72, metalness: 0.05 }),
-  chassis: Sd({ color: 0x1d1f22, roughness: 0.6, metalness: 0.55, map: T.grime }),
+  plastic: Sd({ color: 0x26282b, roughness: 0.72, metalness: 0.05 }),
+  chassis: Sd({ color: 0x2c2f33, roughness: 0.6, metalness: 0.3, map: T.grime }),
   steel: Sd({ color: 0x9aa1a8, roughness: 0.38, metalness: 0.9 }),
-  steelDark: Sd({ color: 0x3e4349, roughness: 0.5, metalness: 0.75, map: T.grime }),
+  steelDark: Sd({ color: 0x5a6068, roughness: 0.5, metalness: 0.5, map: T.grime }),
   alu: Sd({ color: 0xc9ced3, roughness: 0.3, metalness: 0.95 }),
   chrome: Sd({ color: 0xf2f4f6, roughness: 0.08, metalness: 1 }),
-  rubber: Sd({ color: 0x18181a, roughness: 0.9, metalness: 0, normalMap: T.treadN, normalScale: new THREE.Vector2(1.2, 1.2) }),
+  rubber: Sd({ color: 0x232326, roughness: 0.9, metalness: 0, normalMap: T.treadN, normalScale: new THREE.Vector2(1.2, 1.2) }),
   rim: Sd({ color: 0xb0b4b8, roughness: 0.35, metalness: 0.85 }),
   rimRed: Sd({ color: 0x8c1d18, roughness: 0.4, metalness: 0.6 }),
   glass: P({ color: 0x0b141c, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.55, envMapIntensity: 1.6, side: THREE.DoubleSide }),
@@ -189,10 +189,10 @@ export const MAT = {
   concrete: Sd({ color: 0xffffff, roughness: 0.92 }),
   wall: Sd({ color: 0xffffff, map: T.corrugated, roughness: 0.55, metalness: 0.5 }),
   roof: Sd({ color: 0x7d3226, roughness: 0.6, metalness: 0.4, map: T.corrugated }),
-  trackSteel: Sd({ color: 0x4a4744, roughness: 0.62, metalness: 0.7 }),
-  rubberLug: Sd({ color: 0x232325, roughness: 0.92, metalness: 0 }),
+  trackSteel: Sd({ color: 0x77716a, roughness: 0.6, metalness: 0.5 }),
+  rubberLug: Sd({ color: 0x2e2e31, roughness: 0.92, metalness: 0 }),
   cabGlass: P({ color: 0x7fb4cc, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.3, envMapIntensity: 1.5, side: THREE.DoubleSide, depthWrite: false }),
-  black: Sd({ color: 0x0d0d0d, roughness: 0.6 }),
+  black: Sd({ color: 0x1c1d1f, roughness: 0.6 }),
   logEnd: Sd({ color: 0xffffff, map: T.woodEnd, roughness: 0.85 }),
   green: P({ color: 0x2f6a3c, roughness: 0.38, metalness: 0.2, clearcoat: 0.7, clearcoatRoughness: 0.22, map: T.grime }),
   blue: P({ color: 0x1f5fa8, roughness: 0.38, metalness: 0.2, clearcoat: 0.7, clearcoatRoughness: 0.22, map: T.grime }),
@@ -200,7 +200,7 @@ export const MAT = {
 };
 
 /* Sirtlar: bo'yoq (tirnalgan, changlangan), po'lat, rezina, beton... */
-const paint = (k, dirt = 1, m = 1.7, extra) => surf(MAT[k], { mode: 'paint', m, k: 0.5, dirt, ...extra });
+const paint = (k, dirt = 1, m = 1.7, extra) => surf(MAT[k], { mode: 'paint', m, k: 0.26, dirt, ...extra });
 for (const k of ['orange', 'yellow', 'green', 'blue', 'white']) paint(k); paint('bed', 1.3, 1.7, { bare: 0.3 }); MAT.tool = MAT.yellow.clone(); surf(MAT.tool, { mode: 'paint', m: 1.5, k: 0.7, dirt: 1.3, bare: 1 }); paint('yellowDark', 1.4); paint('chassis', 1.25); paint('rim', 1.2, 0.9); paint('rimRed', 1.2, 0.9); paint('red');
 surf(MAT.steel, { set: 'steel', m: 0.9, k: 0.6 }); surf(MAT.steelDark, { set: 'steel', m: 1.1, k: 0.6, g: 2.0 }); surf(MAT.alu, { set: 'plastic', m: 0.8, k: 0.12, r: 0.6 });
 surf(MAT.trackSteel, { set: 'steel', m: 0.7, k: 0.9, g: 2.1 }); surf(MAT.track, { set: 'steel', m: 0.7, k: 0.8, g: 1.7 });
@@ -209,7 +209,7 @@ surf(MAT.plastic, { set: 'plastic', m: 0.35, k: 0.6 }); surf(MAT.interior, { set
 // oynadagi chang va dog': chetlari va pasti kirroq, quyoshga qarshi yaqqolroq ko'rinadi
 MAT.glass.onBeforeCompile = sh => { sh.uniforms.tDs = { value: TX.wear_c }; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGu; varying vec3 vGp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGu=uv; vGp=position;');
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGu; varying vec3 vGp; uniform sampler2D tDs; float gDs;').replace('#include <color_fragment>', `#include <color_fragment>
-    { vec2 g=vec2(vGp.x+vGp.z,vGp.y); float a=texture2D(tDs,g*.55).r, b=texture2D(tDs,g*1.9+.3).g, e=max(smoothstep(.36,.5,abs(vGu.x-.5)),smoothstep(.22,.0,vGu.y)); gDs=clamp((.05+.34*e)*smoothstep(.15,.8,a)+.10*smoothstep(.35,.8,b)*a,0.,.42); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.36,.28),clamp(gDs*2.2,0.,1.)); diffuseColor.a=max(diffuseColor.a,diffuseColor.a*.6+gDs*.75); }`)
+    { vec2 g=vec2(vGp.x+vGp.z,vGp.y); float a=texture2D(tDs,g*.55).r, b=texture2D(tDs,g*1.9+.3).g, e=max(smoothstep(.36,.5,abs(vGu.x-.5)),smoothstep(.22,.0,vGu.y)); gDs=clamp((.012+.075*e)*smoothstep(.15,.8,a)+.03*smoothstep(.35,.8,b)*a,0.,.2); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.36,.28),clamp(gDs*2.2,0.,1.)); diffuseColor.a=max(diffuseColor.a,diffuseColor.a*.6+gDs*.75); }`)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor=clamp(roughnessFactor+gDs*1.6,.03,1.);'); };
 surf(MAT.sand, { set: 'sand', m: 1.6, k: 0.9 }); surf(MAT.dirt, { set: 'clay', m: 1.6, k: 1 }); surf(MAT.stone, { set: 'rock', m: 2.4, k: 1, g: 1.75 }); surf(MAT.wood, { set: 'wood', m: 1.1, k: 0.9 }); surf(MAT.concrete, { set: 'concrete', m: 2.6, k: 0.8 });
 surf(MAT.wall, { set: 'metalroof', mode: 'clad', m: 1.7, k: 1 }); surf(MAT.roof, { set: 'metalroof', mode: 'clad', m: 1.7, k: 1 });

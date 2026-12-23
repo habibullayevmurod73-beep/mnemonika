@@ -204,7 +204,7 @@
   .gNav{position:absolute;left:0;right:0;bottom:clamp(18px,3.5vh,34px);display:flex;justify-content:center;align-items:center;gap:14px}
   .gNav button{font-size:34px;line-height:1;width:56px;height:52px;background:rgba(255,255,255,.14);border-radius:3px}.gNav button:hover{background:rgba(255,255,255,.28)}
   .gNav .pri{width:auto;padding:0 30px;font-size:19px;font-weight:700;background:var(--am);color:#16110a}.gNav .pri:hover{background:#ffc035}
-  .mLoad{position:absolute;left:0;right:0;bottom:0}.mLoad i{display:block;height:5px;background:var(--am);width:0;animation:ld 16s cubic-bezier(.1,.7,.3,1) forwards}
+  .mLoad{position:absolute;left:0;right:0;bottom:0}.mLoad i{display:block;height:5px;background:var(--am);width:0;transition:width .35s ease-out}
   .mLoad span{position:absolute;left:clamp(24px,6vw,110px);bottom:24px;font-size:16px;opacity:.85;max-width:min(620px,80vw)}
   @keyframes ld{to{width:94%}}
   .menu:not(.ready){background:radial-gradient(120% 90% at 78% 60%,#5a4526 0,#2a2a27 42%,#101416 80%)}.menu.ready .mLoad{display:none}
@@ -219,41 +219,43 @@
 { "imports": {
   "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
   "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
-  "./js/core.js": "./js/core.js?v=48",
-  "./js/land.js": "./js/land.js?v=48",
-  "./js/town.js": "./js/town.js?v=48",
-  "./js/roads.js": "./js/roads.js?v=48",
-  "./js/world.js": "./js/world.js?v=48",
-  "./js/fx.js": "./js/fx.js?v=48",
-  "./js/cockpit.js": "./js/cockpit.js?v=48",
-  "./js/vehicles.js": "./js/vehicles.js?v=48",
-  "./js/vehicles2.js": "./js/vehicles2.js?v=48",
-  "./js/timber.js": "./js/timber.js?v=48",
-  "./js/site.js": "./js/site.js?v=48",
-  "./js/crusher.js": "./js/crusher.js?v=48",
-  "./js/vehicles3.js": "./js/vehicles3.js?v=48",
-  "./js/scenery.js": "./js/scenery.js?v=48",
-  "./js/water.js": "./js/water.js?v=48",
-  "./js/nature.js": "./js/nature.js?v=48",
-  "./js/parts.js": "./js/parts.js?v=48",
-  "./js/vehicles4.js": "./js/vehicles4.js?v=48",
-  "./js/vehicles5.js": "./js/vehicles5.js?v=48",
-  "./js/farm.js": "./js/farm.js?v=48",
-  "./js/excs.js": "./js/excs.js?v=48",
-  "./js/style.js": "./js/style.js?v=48",
-  "./js/placekit.js": "./js/placekit.js?v=48",
-  "./js/places.js": "./js/places.js?v=48",
-  "./js/rock.js": "./js/rock.js?v=48",
-  "./js/fine.js": "./js/fine.js?v=48",
-  "./js/kit.js": "./js/kit.js?v=48",
-  "./js/tex.js": "./js/tex.js?v=48",
-  "./js/pipes.js": "./js/pipes.js?v=48",
-  "./js/audio.js": "./js/audio.js?v=48",
-  "./js/menu.js": "./js/menu.js?v=48",
-  "./js/post.js": "./js/post.js?v=48",
-  "./js/weather.js": "./js/weather.js?v=48",
-  "./js/settings.js": "./js/settings.js?v=48",
-  "./js/cabin.js": "./js/cabin.js?v=48"
+  "./js/core.js": "./js/core.js?v=49",
+  "./js/land.js": "./js/land.js?v=49",
+  "./js/town.js": "./js/town.js?v=49",
+  "./js/roads.js": "./js/roads.js?v=49",
+  "./js/world.js": "./js/world.js?v=49",
+  "./js/fx.js": "./js/fx.js?v=49",
+  "./js/cockpit.js": "./js/cockpit.js?v=49",
+  "./js/vehicles.js": "./js/vehicles.js?v=49",
+  "./js/vehicles2.js": "./js/vehicles2.js?v=49",
+  "./js/timber.js": "./js/timber.js?v=49",
+  "./js/site.js": "./js/site.js?v=49",
+  "./js/crusher.js": "./js/crusher.js?v=49",
+  "./js/vehicles3.js": "./js/vehicles3.js?v=49",
+  "./js/scenery.js": "./js/scenery.js?v=49",
+  "./js/water.js": "./js/water.js?v=49",
+  "./js/nature.js": "./js/nature.js?v=49",
+  "./js/parts.js": "./js/parts.js?v=49",
+  "./js/vehicles4.js": "./js/vehicles4.js?v=49",
+  "./js/vehicles5.js": "./js/vehicles5.js?v=49",
+  "./js/farm.js": "./js/farm.js?v=49",
+  "./js/detail.js": "./js/detail.js?v=49",
+  "./js/soil.js": "./js/soil.js?v=49",
+  "./js/excs.js": "./js/excs.js?v=49",
+  "./js/style.js": "./js/style.js?v=49",
+  "./js/placekit.js": "./js/placekit.js?v=49",
+  "./js/places.js": "./js/places.js?v=49",
+  "./js/rock.js": "./js/rock.js?v=49",
+  "./js/fine.js": "./js/fine.js?v=49",
+  "./js/kit.js": "./js/kit.js?v=49",
+  "./js/tex.js": "./js/tex.js?v=49",
+  "./js/pipes.js": "./js/pipes.js?v=49",
+  "./js/audio.js": "./js/audio.js?v=49",
+  "./js/menu.js": "./js/menu.js?v=49",
+  "./js/post.js": "./js/post.js?v=49",
+  "./js/weather.js": "./js/weather.js?v=49",
+  "./js/settings.js": "./js/settings.js?v=49",
+  "./js/cabin.js": "./js/cabin.js?v=49"
 } }
 </script>
 </head>
@@ -340,6 +342,8 @@
 <div id="rotate"><div>📱</div>Telefonni yotqizib (gorizontal) ushlang</div>
 
 <script>
+/* Yuklanish foizi: tugmada va pastdagi chiziqda */
+window.__prog = function (p) { window.__pT = Date.now(); p = Math.max(window.__pV || 0, Math.min(100, Math.round(p))); window.__pV = p; var b = document.getElementById('startBtn'), l = document.querySelector('.mLoad i'); if (b && b.disabled) b.textContent = (p < 72 ? 'Yuklanmoqda ' : 'Tayyorlanmoqda ') + p + '%'; if (l) l.style.width = p + '%'; };
 /* Himoya: eski kesh yoki xato sabab o'yin ochilmasa — yangilash oynasi */
 (function () {
   var tips = ["Kabina ichidan boshqarish uchun V ni bosing, sichqoncha bilan atrofga qarang", "Qishda buldozer otvalini Q yoki E bilan bursangiz, qor yo'l chetiga oqadi", "Nam tuproq tikroq turadi, suvga to'yingan loy esa oqib ketadi", "Kran strelasi qancha uzoq bo'lsa, shuncha kam yuk ko'taradi", "Botib qolsangiz, boshqa texnikaga o'tib K bilan tros ulang"];
@@ -361,11 +365,11 @@
   window.__yukFix = fix;
   addEventListener('error', function (e) { if (!window.__yukOK) fix(e.message || 'xato'); });
   addEventListener('unhandledrejection', function (e) { if (!window.__yukOK) fix(String(e.reason || 'xato')); });
-  setTimeout(function () { var b = document.getElementById('startBtn'); if (b && b.disabled) fix('yuklanmadi'); }, 60000);
+  setInterval(function () { var b = document.getElementById('startBtn'); if (b && b.disabled && !window.__yukOK && Date.now() - (window.__pT || t0) > 60000) fix('yuklanmadi'); }, 5000); var t0 = Date.now();
   function chk(n) { var k = 0; (function f() { if (++k < 240 && !window.__yukOK) requestAnimationFrame(f); })(); setTimeout(function t() { if (window.__yukOK) return; if (k < 60) return setTimeout(t, n); fix('kadr chizilmadi'); }, n); }
   document.addEventListener('click', function (e) { if (e.target && e.target.id === 'startBtn') chk(6000); });
 })();
 </script>
-<script type="module" src="js/main.js?v=48"></script>
+<script type="module" src="js/main.js?v=49"></script>
 </body>
 </html>

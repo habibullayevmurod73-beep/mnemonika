@@ -1,7 +1,7 @@
 /* O'yin sozlamalari: bitta joyda saqlanadi, modullar SET dan o'qiydi, o'zgarsa onSet orqali xabar oladi */
 import { PLACE } from './places.js';
 const KEY = 'yuk3d_set';
-export const SET_DEF = { look: "rasm", fov: 58, cabFov: 68, sens: 1, invY: false, vol: 0.8, volEng: 1, volFx: 1, volAmb: 0.8, season: 'yoz', weather: 'auto', bloom: true, ao: true, cabStart: false, pad: true, adapt: true, shake: true };
+export const SET_DEF = { look: "rasm", ss: 'auto', sharp: 2, fov: 58, cabFov: 68, sens: 1, invY: false, vol: 0.8, volEng: 1, volFx: 1, volAmb: 0.8, season: 'yoz', weather: 'auto', bloom: true, ao: true, cabStart: false, pad: true, adapt: true, shake: true };
 export const SET = { ...SET_DEF };
 try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); for (const k in SET_DEF) if (typeof s[k] === typeof SET_DEF[k]) SET[k] = s[k]; } catch (e) {}
 /* Joyda fasl va ob-havo joyning o'zidan: foydalanuvchining saqlangan tanlovi o'zgarmaydi */

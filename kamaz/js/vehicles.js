@@ -1,6 +1,8 @@
 /* Texnika: Kamaz (samosval), Ekskavator, Avtokran — batafsil modellar va fizika */
 import { THREE, G, T, MAT, scene, clamp, lerp, box, rbox, cyl, mesh, sideProfile, makeTire, makeWheel, Hyd } from './core.js';
-import { heapGeo, TrackChain, beltProxy, beltDist, sprocket, rollers, hose, pipe, guard, ladder, shellCab, heavyWheel, arch, hazard, curve, roundPlan } from './parts.js';
+import { BucketSoil } from './soil.js';
+import { dressExc } from './detail.js';
+import { TrackChain, beltProxy, beltDist, sprocket, rollers, hose, pipe, guard, ladder, shellCab, heavyWheel, arch, hazard, curve, roundPlan } from './parts.js';
 import { terrainH, baseH, surface, land, SandField, STREAM, waterLevel } from './world.js';
 import { emit, puff, addMark, COL } from './fx.js';
 import { tread } from './fine.js';
@@ -588,7 +590,7 @@ export class Excavator extends Vehicle {
     const lipb = box(bk, [1.28, 0.05, 0.26], [0, -0.13, 1.4], MAT.steel); lipb.rotation.x = 0.63;
     for (let k = 0; k < 5; k++) mesh(bk, sideProfile([[1.36, -0.03], [1.46, -0.03], [1.74, -0.34], [1.7, -0.37], [1.4, -0.2]], 0.11, 0.012), MAT.steelDark, [-0.52 + k * 0.26, 0, 0]);
     cyl(bk, 0.085, 0.085, 0.84, [0, 0, 0], MAT.steelDark, [0, 0, Math.PI / 2], 14); cyl(bk, 0.06, 0.06, 0.78, [0, 0.31, -0.18], MAT.steelDark, [0, 0, Math.PI / 2], 12, false);
-    this.content = mesh(bk, heapGeo(0.585, 0.6, 0.58, 90, 3), MAT.sand, [0, -0.17, 0.66]); this.content.userData.keep = true;
+    this.soil = new BucketSoil(bk, { up: -1, S, W: 1.185, z0: 0.0, z1: 1.45, back: 0.12, lip: 0.17, floor: inn.map(([z, y]) => [z, -y]).reverse(), edge: [[-0.22, 0.16], [0.12, 0.47], [0.5, 0.57], [1.02, 0.43], [1.46, 0.17]], clods: S > 1 ? 380 : 190, mat: MAT.sand });
     if (sub) freeze(bk, o.kit ? kid.bk : -1); else { kid.bk = FRZ.next(); freeze(bk); }
     this.tip = anchor(bk, [0, -0.15, 1.48]); this.heel = [anchor(bk, [0, 0.27, 0.45]), anchor(bk, [0, 0.12, 1.05])];
     // cho'mich richaglari (to'rt zvenoli): P — dastadagi sharnir, Q — cho'mich qulog'i, J — silindr uchi
@@ -603,7 +605,7 @@ export class Excavator extends Vehicle {
       new Hyd(boom, anchor(boom, [0, 1.26, 2.63]), anchor(stick, [0, 0.48, -0.6]), 0.125, 0.07, 0.62),
       new Hyd(stick, anchor(stick, [0, 0.64, 0.6]), this.jnt, 0.1, 0.06, 0.62)
     ];
-    this.applyArm();
+    this.applyArm(); dressExc(this, o);
   }
   applyArm() { this.turret.rotation.y = this.swing; this.boom.rotation.x = -this.boomA; this.stick.rotation.x = this.stickA; this.bucket.rotation.x = this.bucketA; }
   cabView() { return { frame: this.turret, pos: [0.81, 1.44, 0.08], pitch: -0.3 }; }

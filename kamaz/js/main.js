@@ -371,7 +371,7 @@ function craneLogic(dt) {
 }
 
 function excavatorLogic(dt, e) {
-  if (e !== active && e.load <= 0.001 * e.cap) { e.content.visible = e.load > 0.02 * e.cap; return; }
+  if (e !== active && e.load <= 0.001 * e.cap) { e.soil.update(e.load / e.cap); return; }
   const S = e.S, CP = e.cap; e.tip.getWorldPosition(tA);
   const my = tB.set(0, -1, 0).transformDirection(e.bucket.matrixWorld).y;
   const f = fieldAt(tA.x, tA.z);
@@ -379,7 +379,7 @@ function excavatorLogic(dt, e) {
     const dig = CP * (Math.max(0, e.dBucket) * 0.8 + Math.max(0, e.dStick) * (e.grading ? 0 : 0.4)) * (1 - 0.45 * land.hardAt(tA.x, tA.z));
     if (dig > 0) {
       const got = f.remove(tA.x, tA.z, Math.min(dig, CP - e.load), 0.85 * S);
-      if (got > 0) { if (e.load < 0.15 * CP) e.mat = land.lastMat; e.content.material = LOAD_MAT[e.mat ?? 1]; } e.load += got;
+      if (got > 0) { if (e.load < 0.15 * CP) e.mat = land.lastMat; e.soil.setMat(LOAD_MAT[e.mat ?? 1]); } e.load += got;
       if (got > 0) { disturb(tA.x, tA.z); if (Math.random() < 0.35) clod(tA.x + (Math.random() - 0.5) * 1.1 * S, tA.y + 0.4, tA.z + (Math.random() - 0.5) * 1.1 * S, (Math.random() - 0.5) * 1.6, 0.6 + Math.random(), (Math.random() - 0.5) * 1.6, e.mat ?? 0); }
       if (got > 0) for (let i = 0; i < (S > 1 ? 7 : 2); i++) emit(tA.x + (Math.random() - 0.5) * S, tA.y + 0.2, tA.z, (Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2, MAT_COL[e.mat ?? 1], 0.7, 1);
     }
@@ -402,7 +402,8 @@ function excavatorLogic(dt, e) {
     for (let i = 0; i < n; i++) emit(tA.x + (Math.random() - 0.5) * 0.9 * S, tA.y - 0.2, tA.z + (Math.random() - 0.5) * 0.9 * S, (Math.random() - 0.5) * 0.6, -1 - Math.random(), (Math.random() - 0.5) * 0.6, MAT_COL[e.mat ?? 1], 2.5, 1, kill);
     if (Math.random() < 0.3) puff(tA.x, tA.y - 1.5, tA.z, (Math.random() - 0.5), 0.3, (Math.random() - 0.5), COL.dust, 1.8, -0.01);
   }
-  { const L = e.load / CP; e.content.visible = L > 0.02; e.content.scale.set(0.5 + 0.5 * L, 0.35 + 0.55 * L, 0.5 + 0.5 * L); }
+  if (e.load > 0.55 * CP && e.arm && tA.y > terrainH(tA.x, tA.z) + 0.3 && Math.random() < 0.25) { e.tip.getWorldPosition(tA); const a = e.yaw + e.swing, u = (Math.random() - 0.5) * 1.1 * S; emit(tA.x + Math.cos(a) * u, tA.y + 0.05, tA.z - Math.sin(a) * u, 0, -0.2, 0, MAT_COL[e.mat ?? 1], 1.4, 1); }   // labdan to'kilib turadigan zarralar
+  e.soil.update(e.load / CP);
 }
 
 /* Frontal yuklagich: haydab kirib cho'michni to'ldirish, ko'tarib to'kish */
@@ -413,7 +414,7 @@ function wheelLoaderLogic(dt) {
     const dig = (Math.max(0, vf) * 0.45 + Math.max(0, e.dTilt) * 6 + (e.lift > -0.3 || Math.abs(vf) < 0.05 ? 0 : 0.05)) * dt * 0.9;
     if (dig > 0) {
       const got = f.remove(tA.x + Math.sin(e.yaw) * 0.3, tA.z + Math.cos(e.yaw) * 0.3, Math.min(dig, e.cap - e.load), 1.35);
-      if (got > 0) { if (e.load < 0.15 * (e.cap || 1)) e.mat = land.lastMat; e.content.material = LOAD_MAT[e.mat ?? 1]; } e.load += got; if (got > 0) {   // uyumga qancha chuqur kirsa, qarshilik shuncha katta: strelani ko'tarib borish kerak
+      if (got > 0) { if (e.load < 0.15 * (e.cap || 1)) e.mat = land.lastMat; e.soil.setMat(LOAD_MAT[e.mat ?? 1]); } e.load += got; if (got > 0) {   // uyumga qancha chuqur kirsa, qarshilik shuncha katta: strelani ko'tarib borish kerak
         e.pen = clamp(terrainH(tA.x + Math.sin(e.yaw) * 0.9, tA.z + Math.cos(e.yaw) * 0.9) - tA.y, 0, 2); const m = Math.max(0, 1 - dt * (1.2 + 2.4 * e.pen)); e.vx *= m; e.vz *= m; if (e.pen > 1.1 && e === active && Math.abs(vf) < 0.5) toast("⬆ Uyum qarshilik qilyapti — strelani ozgina ko'taring", '#ffd27a', 'crowd', 5); }
       if (got > 0 && Math.random() < 0.4) { const u = (Math.random() - 0.5) * 2.8; disturb(tA.x, tA.z); clod(tA.x + Math.cos(e.yaw) * u, tA.y + 0.7, tA.z - Math.sin(e.yaw) * u, Math.sin(e.yaw) * 0.8 + (Math.random() - 0.5), 0.6 + Math.random() * 0.8, Math.cos(e.yaw) * 0.8 + (Math.random() - 0.5), e.mat ?? 0); }
       if (got > 0) for (let i = 0; i < 3; i++) emit(tA.x + (Math.random() - 0.5) * 2.6, tA.y + 0.3, tA.z, (Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2, MAT_COL[e.mat ?? 1], 0.8, 1);
@@ -1037,7 +1038,6 @@ $('installBtn').onclick = async () => { if (!installEvt) return; installEvt.prom
 /* ---------------- Asosiy sikl ---------------- */
 const FRESH = !localStorage.getItem(SAVE_KEY);
 Menu.init({ state, vehicles, HELP, fmt, fresh: () => FRESH, started: () => started, setStarted: v => { let w; if (!v && started) { save(); w = saveLand(); } started = v; Menu.paused = false; return w; }, start: () => startGame(), setActive: i => setActive(i), save: () => { save(); saveLand(); }, openGarage, openJobs: () => openJobs(), dayTxt: () => dayBtnTxt(), tick: () => uiTick() });
-$('startBtn').disabled = false; $('startBtn').textContent = FRESH ? "O'yinni boshlash" : 'Davom etish';
 const padVis = () => document.body.classList.toggle('nopad', !SET.pad); padVis(); onSet(k => { if (k === 'pad') padVis(); });
 let began = false;
 $('startBtn').onclick = () => startGame();
@@ -1059,19 +1059,22 @@ let fitW = 0, fitH = 0;
 function fitCanvas() {
   const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
   if (w === fitW && h === fitH) return; fitW = w; fitH = h;
-  camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false); applyRes();
 }
 addEventListener('resize', fitCanvas); addEventListener('orientationchange', () => { fitCanvas(); setTimeout(fitCanvas, 300); setTimeout(fitCanvas, 900); });
 window.visualViewport?.addEventListener('resize', fitCanvas); document.addEventListener('fullscreenchange', () => setTimeout(fitCanvas, 100));
 
 let wasP = false, windT = 0, cabT = 1, achT = 0, fitT = 1, last = performance.now(), hudT = 0, saveT = 0, yardT = 0, flash = 0, rainI = 0, time = 0;
 /* Moslashuvchi tiniqlik: kadr uzoq vaqt sekin bo'lsa, ichki tiniqlik pog'onama-pog'ona kamayadi */
-let dres = 1, slow = 0, seen = 0;
+/* Tiniqlik zinapoyasi. Post.scale — ekrandagidan necha barobar katta chizish. Ultra hech qachon ekran tiniqligidan pastga tushmaydi */
+let lv = 0, slow = 0, seen = 0, good = 0, cool = 0;
+const STEPS = () => { const u = QUALITY === 'ultra', s = SET.ss === 'auto' ? (u ? 1.5 : 1.25) : +SET.ss, L = Post.can ? [2, 1.5, 1.25, 1].filter(x => x <= s).map(x => [x, false]) : [[1, false]]; if (Post.can) L.push([1, true]); if (!u) L.push([QUALITY === 'high' ? 0.85 : 0.75, true]); return L; };
+function applyRes() { const L = STEPS(); lv = clamp(lv, 0, L.length - 1); let [s, lite] = L[lv]; if (Post.can) { const w = canvas.clientWidth * Q.pr, h = canvas.clientHeight * Q.pr; if (s > 1) s = Math.max(1, Math.min(s, Math.sqrt(8.9e6 / Math.max(1, w * h)))); Post.scale = s; Post.lite = lite; } else renderer.setPixelRatio(Q.pr * s); }
 function adapt(raw) {
-  if (!SET.adapt || document.hidden || raw > 0.25 || !started) { slow = 0; seen = 0; return; } seen += raw; slow += raw > 1 / 44 ? raw : 0; if (seen < 4) return;
-  if (slow / seen > 0.6 && dres > 0.6) { dres = Math.max(0.6, dres - 0.12); renderer.setPixelRatio(Q.pr * dres); fitCanvas(true); } seen = slow = 0;
+  if (!SET.adapt || document.hidden || raw > 0.25 || !started) { slow = 0; seen = 0; return; } seen += raw; slow += raw > 1 / 38 ? raw : 0; cool -= raw; if (seen < 3) return;
+  const bad = slow / seen; seen = slow = 0; if (bad > 0.6 && lv < STEPS().length - 1) { lv++; good = 0; cool = 25; applyRes(); } else if (bad < 0.04 && lv > 0) { if (++good > 5 && cool <= 0) { lv--; good = 0; cool = 60; applyRes(); } } else good = 0;
 }
-onSet(k => { if (k === 'adapt') { dres = 1; renderer.setPixelRatio(Q.pr); fitCanvas(true); } });
+window.__adapt = adapt; onSet(k => { if (k === 'adapt' || k === 'ss') { lv = 0; applyRes(); } });
 function frame(now) {
   requestAnimationFrame(frame); adapt((now - last) / 1000);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -1153,4 +1156,25 @@ function tick(dt, noRender) {
   if (!noRender) draw();
 }
 function draw() { cabRender(active, cam.mode === 'cab' && started); Post.render(); }
-requestAnimationFrame(frame);
+/* Oldindan tayyorlash: videokarta dasturlari va teksturalar o'yin boshlangunga qadar, foizi ko'rinib yuklanadi — keyin qotish bo'lmaydi */
+const WL = window.__warm = [], wl_ = n => WL.push([n, Math.round(performance.now()), renderer.info.programs.length]);
+async function warm() {
+  wl_('bosh');
+  const P = window.__prog, nap = () => new Promise(r => { let d = 0; const f = () => { if (!d) { d = 1; r(); } }; setTimeout(f, 40); requestAnimationFrame(f); }); window.__yukOK = true; fitCanvas(); P(72); await nap();
+  for (const v of vehicles) v.updateVisual(); scene.updateMatrixWorld(true); const tg = Post.on ? Post.target : null;
+  // yuk materiallari (tekis uyum va kesak ko'rinishi) ham tayyor bo'lsin
+  const tmp = new THREE.Group(), g0 = new THREE.PlaneGeometry(0.01, 0.01); for (const m of LOAD_MAT) { const a = new THREE.Mesh(g0, m), b = new THREE.InstancedMesh(g0, m, 1); a.receiveShadow = b.receiveShadow = true; b.setMatrixAt(0, new THREE.Matrix4()); tmp.add(a, b); } tmp.position.y = -50; scene.add(tmp);
+  try {
+    renderer.setRenderTarget(tg); renderer.compile(scene, camera); renderer.setRenderTarget(null); wl_('compile'); const L = renderer.info.programs, t0 = performance.now(); let n = 0;
+    while (n < L.length && performance.now() - t0 < 90000) { n = 0; for (const p of L) if (p.isReady()) n++; P(74 + 14 * n / L.length); await nap(); }
+    wl_('dastur'); const S = new Set(); scene.traverse(o => { for (const m of [o.material].flat()) if (m) for (const k in m) if (m[k] && m[k].isTexture && !m[k].isRenderTargetTexture && m[k].image) S.add(m[k]); }); let i = 0, t = performance.now(); for (const x of S) { try { renderer.initTexture(x); } catch (e) { } i++; if (performance.now() - t > 24) { P(88 + 5 * i / S.size); await nap(); t = performance.now(); } }
+    wl_('tekstura');
+    // birinchi chizish: har bir guruh alohida, kadrlar orasida
+    const all = []; scene.traverse(o => { if (o.isMesh || o.isPoints || o.isLine || o.isSprite) { all.push([o, o.layers.mask, o.frustumCulled]); o.layers.mask = 0; o.frustumCulled = false; } }); t = performance.now();   // chiroqlar yoqiq qoladi: soni o'zgarsa, dasturlar qayta tuziladi
+    for (let a = 0; a < all.length; a += 60) { const B = all.slice(a, a + 60); for (const [o, m] of B) o.layers.mask = m; renderer.setRenderTarget(tg); renderer.render(scene, camera); for (const [o] of B) o.layers.mask = 0; if (performance.now() - t > 24) { P(93 + 6 * a / all.length); await nap(); t = performance.now(); } }
+    for (const [o, m, f] of all) { o.layers.mask = m; o.frustumCulled = f; } renderer.setRenderTarget(null);
+  } catch (e) { console.warn('tayyorlash', e); renderer.setRenderTarget(null); }
+  scene.remove(tmp); wl_('chizish'); draw(); wl_('tayyor'); P(100); await nap();
+  $('startBtn').disabled = false; $('startBtn').textContent = FRESH ? "O'yinni boshlash" : 'Davom etish'; Menu.ready?.(); last = performance.now(); requestAnimationFrame(frame);
+}
+warm();

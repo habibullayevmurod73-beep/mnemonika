@@ -164,3 +164,13 @@ Cheklovlar: teksturalar papkasi 33 MB (birinchi ochilishda yuklanadi); haqiqiy t
 - **Karyer ekskavatori** (`[`): 180 t, 8 m³. **Mini ekskavator** (`]`): 3,6 t, 0,14 m³, oldida tayanch otvali. `Excavator({S, cap, mass, ...})` — hamma o'lchamlar S bilan ko'payadi; `js/excs.js`.
 - Sinov: ulkan bitta cho'michda Kamazga 10,3 t (sig'im 12 t; ~20 % cho'mich burilganda chetga to'kiladi), hajm farqi 0,00 m³; mini 0,13 m³ ni Kamazga to'kdi. 10 joy va asosiy dunyo xatosiz; kadr 14–44 ms (eng og'iri: Yog'och ko'prik).
 - Sinalmagan: telefon, boshqa kompyuter, uzoq o'yin, yangi mashinalar tovushi quloq bilan.
+
+## v49 — tiniq tasvir, haqiqiy tuproq, qotmaydigan kirish
+
+- **Xiralik sababi**: "Moslashuvchi tiniqlik" kadr sekinlashganda ichki o'lchamni 60 % gacha tushirib, qaytarmasdi. Endi Ultra ekran tiniqligidan pastga tushmaydi: 1,5× → 1,25× → 1× → yengil rejim (AO va SSR o'chadi, soya har 2-kadrda); kompyuter ulgursa qaytib ko'tariladi. Sozlamalar → Grafika → "Tasvir tiniqligi": Avto / 1× / 1,5× / 2×.
+- `js/post.js`: sahna kattaroq o'lchamda chiziladi (`Post.scale`), keyin kontrastga moslashgan o'tkirlash. Tekstura va yer naqshi yaqinda aniqroq; qora metallar yorug'roq.
+- **Cho'michdagi tuproq** (`js/soil.js`): shar o'rniga cho'mich tubi va devorlari orasini to'ldiradigan balandlik maydoni: hajm yukka teng o'sadi, tabiiy qiyalikda uyuladi, og'sa sirg'aladi, ustida kesaklar. Uchala ekskavator va yuklagichda.
+- **Detallar** (`js/detail.js`): boltlar, ilgaklar, tutqichlar, barmoq qopqoqlari, moylash naychalari, sirpanmas plitalar, belgilar, KE 22 / KE 180 / KE 3.6 yozuvi. Bo'yoqli yuzalarda silliq qirralar (`cockpit.js: crease`).
+- **Kirish** (`main.js: warm`): dasturlar, teksturalar, birinchi chizish yuklash ekranida, foiz bilan. "Boshlash" bosilgandagi qotish 10,6 s → 0,17–0,25 s; tayyor bo'lish 5–8 s (mahalliy). Chiroqlar soni o'zgarsa dasturlar qayta tuziladi — tayyorlashda chiroqlar yashirilmasin.
+- Sinov: 10 joy va asosiy dunyo xatosiz; ulkan bitta cho'michda Kamazga 10,8 t; hajm farqi 0–0,09 m³ (Yog'och ko'prik −0,61: tuproq yuklagich cho'michida).
+- Sinalmagan: foydalanuvchining kompyuteri, telefon, haqiqiy ravonlik (oyna yopiq bo'lgani uchun kadrlar qo'lda chizilib o'lchandi).

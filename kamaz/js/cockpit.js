@@ -111,11 +111,19 @@ export function screen(parent, w, h, pos, rot, draw) {
 let FZ = 0; const MN = new Map(); const matName = m => { if (!MN.size) for (const k in MAT) MN.set(MAT[k], k); return MN.get(m) || ''; };
 /** skip: yangi texnika KIT raqamlarini siljitmasin; kid: boshqa mashinaning tayyor detallari (o'sha shakl bo'lsa) */
 export const FRZ = { skip: false, next: () => FZ };
+/** Yuzaga qarab og'irlangan normallar: 50° dan yumshoq qirralar silliq yaltiraydi, katta tekisliklar tekis qoladi */
+function crease(g, cos = 0.64) {
+  const P = g.attributes.position.array, n = P.length / 9; if (n > 60000 || g.index) return; const F = new Float32Array(n * 4), H = new Map(), N = g.attributes.normal.array;
+  for (let t = 0; t < n; t++) { const o = t * 9, ax = P[o + 3] - P[o], ay = P[o + 4] - P[o + 1], az = P[o + 5] - P[o + 2], bx = P[o + 6] - P[o], by = P[o + 7] - P[o + 1], bz = P[o + 8] - P[o + 2], x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, l = Math.hypot(x, y, z) || 1e-12; F[t * 4] = x / l; F[t * 4 + 1] = y / l; F[t * 4 + 2] = z / l; F[t * 4 + 3] = l; }
+  const key = i => (Math.round(P[i] * 2500) + 60000) * 1.44e10 + (Math.round(P[i + 1] * 2500) + 60000) * 120000 + Math.round(P[i + 2] * 2500) + 60000;
+  for (let v = 0; v < n * 3; v++) { const k = key(v * 3), a = H.get(k), t = v / 3 | 0; if (a) a.push(t); else H.set(k, [t]); }
+  for (let v = 0; v < n * 3; v++) { const t = v / 3 | 0, a = H.get(key(v * 3)); let x = 0, y = 0, z = 0; for (const q of a) { const o = q * 4; if (F[o] * F[t * 4] + F[o + 1] * F[t * 4 + 1] + F[o + 2] * F[t * 4 + 2] > cos) { x += F[o] * F[o + 3]; y += F[o + 1] * F[o + 3]; z += F[o + 2] * F[o + 3]; } } const l = Math.hypot(x, y, z); if (l > 1e-12) { N[v * 3] = x / l; N[v * 3 + 1] = y / l; N[v * 3 + 2] = z / l; } }
+}
 export function freeze(parent, kid) {
   parent.updateMatrix(); const id = kid ?? (FRZ.skip ? -1 : FZ++), L0 = parent.children.filter(ch => ch.isMesh && !ch.children.length && !ch.userData.keep && ch.material !== MAT.mirror && !ch.isInstancedMesh && !ch.isSkinnedMesh);
   if (window.__kitDump) window.__kitDump(id, L0, matName);
   // Blender'da tayyorlangan mayda detallar: payvand choki, boltlar, yumaloqlangan qirralar (tools/kit.py)
-  const kt = KIT.parts[id]; if (kt && kt.n === L0.length) { for (const [i, g] of kt.rep) { const o = L0[i]; o.geometry = g; } for (const [mn, g] of kt.add) if (MAT[mn]) { const m = new THREE.Mesh(g, MAT[mn]); m.receiveShadow = true; m.userData.keep = true; m.userData.far = 60; KIT.lod.push(m); parent.add(m); } }
+  const kt = KIT.parts[id]; if (kt && kt.n === L0.length) { for (const [i, g] of kt.rep) { const o = L0[i]; o.geometry = g; } for (const [mn, g] of kt.add) if (MAT[mn]) { const m = new THREE.Mesh(g, MAT[mn]); m.receiveShadow = true; m.userData.keep = true; m.userData.far = 110; KIT.lod.push(m); parent.add(m); } }
   const buckets = new Map();
   for (const ch of [...parent.children]) {
     if (!ch.isMesh || ch.children.length || ch.userData.keep || ch.material === MAT.mirror || ch.isInstancedMesh || ch.isSkinnedMesh) continue;
@@ -135,6 +143,7 @@ export function freeze(parent, kid) {
     }
     const merged = mergeGeometries(geos, false);
     if (!merged) continue;
+    if (list[0].material.userData.surf?.mode === 'paint') crease(merged);
     const mm = new THREE.Mesh(merged, list[0].material);
     mm.castShadow = list[0].castShadow; mm.receiveShadow = true;
     for (const m of list) parent.remove(m);
